@@ -438,11 +438,12 @@ export async function submitAttempt(code: string, input: unknown) {
     maxScore,
     isBest,
     attempts: attemptNo,
-    details: doc.tasks.map((task, i) => ({
+    // Режим «без разбора»: не раскрываем даже верность по заданиям, только общий балл.
+    details: doc.feedbackMode === "none" ? [] : doc.tasks.map((task, i) => ({
       correct: perTask[i].correct,
       // Разбор правильного ответа — только за верный ответ. Иначе ученик,
       // отправив один случайный ответ, получал эталон ко всем заданиям.
-      summary: doc.feedbackMode !== "none" && perTask[i].correct ? correctSummary(task) : null,
+      summary: perTask[i].correct ? correctSummary(task) : null,
     })),
   };
 }

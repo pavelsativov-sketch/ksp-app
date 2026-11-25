@@ -169,7 +169,9 @@ describe("assignments", () => {
   it("honors the teacher-selected no-feedback mode", async () => {
     const { code } = await createWithPreview({ title: "T", feedbackMode: "none", taskIds: [`${planId}:0`] });
     const result = await submitAttempt(code, { name: "Алия", answers: [{ type: "MCQ", selectedIndex: 1 }] });
-    expect(result.details[0].summary).toBeNull();
+    // Без разбора ученик видит только общий балл, но не верность по заданиям.
+    expect(result.details).toEqual([]);
+    expect(result.score).toBe(2);
     expect((await getPublicAssignment(code))?.feedbackMode).toBe("none");
   });
 

@@ -204,6 +204,9 @@ export function HomeworkRunner({ assignment }: { assignment: PublicAssignment })
             {!result.isBest && ` ${r.keptBest}`}
           </p>
         </div>
+        {result.details.length === 0 ? (
+          <p className="text-center text-sm text-muted-foreground">{copy.feedbackDisabled}</p>
+        ) : (
         <div className="space-y-3">
           {assignment.tasks.map((task, i) => {
             const detail = result.details[i];
@@ -218,9 +221,7 @@ export function HomeworkRunner({ assignment }: { assignment: PublicAssignment })
                 {detail && (
                   detail.correct && detail.summary ? (
                     <p className="mt-2 text-sm text-muted-foreground"><MathText text={detail.summary} /></p>
-                  ) : detail.correct ? (
-                    <p className="mt-2 text-sm text-muted-foreground">{copy.feedbackDisabled}</p>
-                  ) : (
+                  ) : detail.correct ? null : (
                     <p className="mt-2 text-sm text-muted-foreground">{copy.safeIncorrect}</p>
                   )
                 )}
@@ -228,6 +229,7 @@ export function HomeworkRunner({ assignment }: { assignment: PublicAssignment })
             );
           })}
         </div>
+        )}
       </div>
     );
   }
