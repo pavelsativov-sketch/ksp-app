@@ -10,6 +10,7 @@ import type { PlanDoc } from "@/lib/plans-repo";
 import { deletePlanWithVersions, isBoundedPlan, planMutationError, updatePlanWithVersion, planState, PLAN_CONFLICT, PLAN_VERSION_SECTIONS, type PlanSection } from "@/lib/plan-versions";
 import { reportPlan } from "@/lib/moderation";
 import { classBelongsTo } from "@/lib/classes";
+import { checkRateLimitAsync } from "@/lib/rate-limit";
 
 export interface SavePlanInput {
   id?: string;
@@ -34,6 +35,15 @@ function saveActionError(error: unknown, fallback: string): SavePlanResult {
   return error instanceof Error && error.message === PLAN_CONFLICT
     ? { error: message, code: "conflict" }
     : { error: message };
+}
+
+/** Новые планы и черновики на пользователя в час; обновления существующих не считаются. */
+const NEW_PLANS_PER_HOUR = 60;
+const HOUR_MS = 60 * 60 * 1000;
+const TOO_MANY_NEW_PLANS = "Слишком много новых планов за час. Попробуйте позже.";
+
+async function allowNewPlan(userId: string): Promise<boolean> {
+  return (await checkRateLimitAsync(`plans:create:${userId}`, NEW_PLANS_PER_HOUR, HOUR_MS)).ok;
 }
 
 function refreshPlan(id: string) {
@@ -61,6 +71,7 @@ export async function savePlanAction(input: SavePlanInput): Promise<SavePlanResu
       refreshPlan(result.id);
       return result;
     }
+    if (!(await allowNewPlan(user.id))) return { error: TOO_MANY_NEW_PLANS };
     const now = new Date();
     const db = await getDb();
     const result = await db.collection<PlanDoc>(COL.plans).insertOne({
@@ -93,6 +104,7 @@ export async function saveDraftAction(input: SavePlanInput): Promise<SavePlanRes
       refreshPlan(result.id);
       return result;
     }
+    if (!(await allowNewPlan(user.id))) return { error: TOO_MANY_NEW_PLANS };
     const db = await getDb();
     const now = new Date();
     const result = await db.collection<PlanDoc>(COL.plans).insertOne({
@@ -217,7 +229,7 @@ export async function duplicatePlanAction(id: string) {
       _id: oid,
       $or: [
         { owner_id: user.id },
-        { visibility: "public" },
+        { visibility: "public", moderation_hidden: { $ne: true } },
         // unlisted — доступен по прямой ссылке, поэтому его тоже можно
         // клонировать; скрытые модерацией — нельзя.
         { visibility: "unlisted", moderation_hidden: { $ne: true } },

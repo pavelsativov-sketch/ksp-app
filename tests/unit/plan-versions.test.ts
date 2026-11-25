@@ -4,10 +4,11 @@ import type { PlanDoc } from "@/lib/plans-repo";
 import type { PlanVersionDoc } from "@/lib/plan-versions";
 import { emptyKsp } from "@/lib/types/ksp";
 
-const mock = vi.hoisted(() => ({ db: vi.fn(), auth: vi.fn(), refresh: vi.fn() }));
+const mock = vi.hoisted(() => ({ db: vi.fn(), auth: vi.fn(), refresh: vi.fn(), rate: vi.fn() }));
 vi.mock("@/lib/mongo", async original => ({ ...await original<typeof import("@/lib/mongo")>(), getDb: mock.db }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: mock.auth }));
 vi.mock("next/cache", () => ({ revalidatePath: mock.refresh }));
+vi.mock("@/lib/rate-limit", () => ({ checkRateLimitAsync: mock.rate }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); } }));
 import { COL } from "@/lib/mongo";
 import { deletePlanWithVersions, getPlanHistory, PLAN_CONFLICT, updatePlanWithVersion, planState } from "@/lib/plan-versions";
@@ -31,6 +32,7 @@ function matches(doc: object, filter: Record<string, unknown>): boolean {
   return Object.entries(filter).every(([key, value]) => {
     if (key === "$or") return (value as Record<string, unknown>[]).some(f => matches(doc, f));
     const actual = (doc as Record<string, unknown>)[key];
+    if (value && typeof value === "object" && "$ne" in value) return !same(actual, value.$ne);
     if (value && typeof value === "object" && "$in" in value) return (value.$in as unknown[]).some(v => same(actual, v));
     return same(actual, value);
   });
@@ -86,6 +88,7 @@ function addVersion(overrides: Partial<PlanVersionDoc> = {}) {
 beforeEach(() => {
   vi.clearAllMocks(); plans = [plan()]; versions = []; fail = undefined;
   mock.auth.mockResolvedValue({ id: owner });
+  mock.rate.mockResolvedValue({ ok: true });
   mock.db.mockResolvedValue({ client: { startSession: () => session }, collection });
 });
 
@@ -206,5 +209,22 @@ describe("transactional plan history (mock Mongo only)", () => {
     expect(plans[1]).toMatchObject({ owner_id: owner, is_draft: true, visibility: "private" });
     expect(plans[1].title).toHaveLength(5000); expect(plans[1].title.endsWith(" (копия)")).toBe(true);
     expect(versions).toHaveLength(1);
+  });
+  it("does not duplicate a public plan hidden by moderation", async () => {
+    plans[0].visibility = "public"; plans[0].moderation_hidden = true;
+    mock.auth.mockResolvedValue({ id: "someone-else" });
+    expect(await duplicatePlanAction(id)).toEqual({ error: "План не найден" });
+    expect(plans).toHaveLength(1);
+  });
+  it("rate-limits creation of new plans and drafts per user, but not updates", async () => {
+    mock.rate.mockResolvedValue({ ok: false });
+    const fresh = { ...planState(plan()), title: "New" };
+    expect(await savePlanAction(fresh)).toEqual({ error: expect.stringContaining("Слишком много") });
+    expect(await saveDraftAction(fresh)).toEqual({ error: expect.stringContaining("Слишком много") });
+    expect(plans).toHaveLength(1);
+    expect(mock.rate).toHaveBeenCalledWith(`plans:create:${owner}`, 60, 3_600_000);
+    mock.rate.mockClear();
+    await saveDraftAction({ ...fresh, id, expected_updated_at: time.toISOString() });
+    expect(mock.rate).not.toHaveBeenCalled();
   });
 });
