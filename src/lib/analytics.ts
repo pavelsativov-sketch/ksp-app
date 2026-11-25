@@ -224,6 +224,30 @@ export async function trackError(
   }
 }
 
+const MAX_CLIENT_PROPERTIES = 30;
+const MAX_CLIENT_PROPERTY_VALUE = 500;
+const MAX_CLIENT_PROPERTY_KEY = 100;
+
+/**
+ * Свойства события от клиента (эндпоинт открыт анонимам): не больше 30 ключей,
+ * только плоские примитивы, строки до 500 символов. Вложенные объекты, массивы
+ * и ключи вида `$...` отбрасываются, лишние ключи тоже.
+ */
+export function sanitizeClientProperties(input: Record<string, unknown>): Record<string, string | number | boolean | null> {
+  const out: Record<string, string | number | boolean | null> = {};
+  let kept = 0;
+  for (const [key, value] of Object.entries(input)) {
+    if (kept >= MAX_CLIENT_PROPERTIES) break;
+    if (!key || key.length > MAX_CLIENT_PROPERTY_KEY || key.startsWith("$")) continue;
+    if (typeof value === "string") out[key] = value.slice(0, MAX_CLIENT_PROPERTY_VALUE);
+    else if (typeof value === "boolean" || value === null) out[key] = value;
+    else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
+    else continue;
+    kept++;
+  }
+  return out;
+}
+
 /**
  * Batch insert events for performance.
  */

@@ -4,7 +4,7 @@ import { getDb, COL, isMongoConfigured } from "@/lib/mongo";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 import { requireAdmin } from "@/lib/admin/auth";
-import { trackEventsBatch } from "@/lib/analytics";
+import { sanitizeClientProperties, trackEventsBatch } from "@/lib/analytics";
 
 export const runtime = "nodejs";
 
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
   const events = parsed.data.events.map((e) => ({
     userId,
     event: e.event,
-    properties: e.properties,
+    properties: sanitizeClientProperties(e.properties),
     page: e.page,
   }));
 
