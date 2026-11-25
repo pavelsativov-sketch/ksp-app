@@ -57,7 +57,8 @@ export function verifyPassword(plain: string, hash: string): Promise<boolean> {
   return bcrypt.compare(plain, hash);
 }
 
-const SESSION_CACHE_TTL_MS = 5_000;
+// 1 с на инстанс: отозванная на другом инстансе сессия живёт здесь не дольше секунды.
+const SESSION_CACHE_TTL_MS = 1_000;
 const SESSION_CACHE_MAX = 500;
 const verifiedSessionCache = new Map<string, { user: SessionUser; expiresAt: number }>();
 
