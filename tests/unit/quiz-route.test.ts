@@ -382,6 +382,22 @@ describe("GET /api/quiz/[code]", () => {
     expect(data.events).toHaveLength(2);
   });
 
+  it("ответы учеников в ленте видит только хост комнаты", async () => {
+    const answerEvent = { seq: 1, event: "student:answer", payload: { studentId: SID, index: 0, ms: 900, answer: { type: "MCQ", selectedIndex: 0 } }, createdAt: new Date() };
+    useFakeDb({ code: CODE, ownerId: "c".repeat(24), seq: 1 }, { events: [answerEvent] });
+
+    const host = await (await GET(new Request(`http://x/api/quiz/${CODE}`), params)).json();
+    expect(host.events[0].payload.answer).toEqual({ type: "MCQ", selectedIndex: 0 });
+
+    mocks.getCurrentUser.mockResolvedValue(null);
+    const student = await (await GET(new Request(`http://x/api/quiz/${CODE}`), params)).json();
+    expect(student.events[0].payload).toEqual({ studentId: SID, index: 0, ms: 900 });
+
+    mocks.getCurrentUser.mockResolvedValue({ id: "d".repeat(24), email: "x@e.st" });
+    const other = await (await GET(new Request(`http://x/api/quiz/${CODE}`), params)).json();
+    expect(other.events[0].payload).not.toHaveProperty("answer");
+  });
+
   it("ограничивает частоту чтения", async () => {
     mocks.checkRateLimitAsync.mockResolvedValue({ ok: false, remaining: 0, resetAt: Date.now() + 60_000 });
     useFakeDb(null);

@@ -435,7 +435,27 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
   }
+  // Ответы учеников видит только хост: иначе любой опрашивающий комнату читал бы чужие ответы.
+  const hasAnswers = events.some((e) => e.event === "student:answer");
+  const isHost = hasAnswers && (await isRoomHost(db, code));
   return NextResponse.json({
-    events: events.map((e) => ({ seq: e.seq, event: e.event, payload: e.payload, createdAt: e.createdAt })),
+    events: events.map((e) => ({
+      seq: e.seq,
+      event: e.event,
+      payload: e.event === "student:answer" && !isHost ? withoutAnswer(e.payload) : e.payload,
+      createdAt: e.createdAt,
+    })),
   });
+}
+
+async function isRoomHost(db: Awaited<ReturnType<typeof getDb>>, code: string): Promise<boolean> {
+  const user = await getCurrentUser();
+  if (!user) return false;
+  const room = await db.collection(COL.quizRooms).findOne({ code }, { projection: { ownerId: 1 } });
+  return room?.ownerId === user.id;
+}
+
+function withoutAnswer(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object") return payload;
+  return Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "answer"));
 }
