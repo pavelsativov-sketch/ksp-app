@@ -15,6 +15,7 @@ import {
   WidthType,
 } from "docx";
 import { COL, getDb, toObjectId } from "@/lib/mongo";
+import { getVisibleSchoolClassNames } from "@/lib/school-permissions";
 import type { AssignmentDoc, AttemptDoc } from "@/lib/assignments";
 import { escapeCsvValue } from "@/lib/gradebook";
 
@@ -145,6 +146,29 @@ export function makeEntryId(ownerId: string, studentId: string, subject: string,
 }
 
 /**
+ * Ученики школы только из классов, которые пользователь вправе видеть
+ * (все классы или назначенные). Без прав — никого: раньше в журнал любого
+ * участника копировался весь список учеников школы.
+ */
+async function loadVisibleSchoolStudents(
+  userId: string,
+  schoolId: string,
+): Promise<{ full_name?: string; class_name?: string }[]> {
+  try {
+    const classNames = await getVisibleSchoolClassNames(userId, schoolId);
+    if (classNames.length === 0) return [];
+    const db = await getDb();
+    return await db
+      .collection<{ full_name?: string; class_name?: string }>(COL.students)
+      .find({ school_id: schoolId, class_name: { $in: classNames } })
+      .limit(1000)
+      .toArray();
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Автоматически пополняет базу учеников ФИО из всех выполненных ДЗ учителя
  * (а также из школьного списка students, если у учителя есть активная школа).
  */
@@ -168,12 +192,7 @@ export async function syncRosterFromHomework(
       .limit(500)
       .toArray(),
     schoolId && /^[0-9a-f]{24}$/i.test(schoolId)
-      ? db
-          .collection<{ full_name?: string; class_name?: string }>(COL.students)
-          .find({ school_id: schoolId })
-          .limit(1000)
-          .toArray()
-          .catch(() => [])
+      ? loadVisibleSchoolStudents(ownerId, schoolId)
       : Promise.resolve([]),
   ]);
 
