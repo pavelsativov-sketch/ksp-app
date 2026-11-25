@@ -3,8 +3,7 @@ import { z } from "zod";
 import { getDb, COL, isMongoConfigured, toObjectId } from "@/lib/mongo";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
-import { addReview, getReviews, getUserNames } from "@/lib/comments";
-import type { UserNameRow } from "@/lib/comments";
+import { addReview, getReviews, getUserNames, toPublicReview } from "@/lib/comments";
 
 export const runtime = "nodejs";
 
@@ -47,7 +46,7 @@ export async function GET(request: Request) {
   const reviews = await getReviews(planId);
   const userIds = reviews.map((r) => r.reviewer_id);
   const names = await getUserNames(userIds);
-  const withNames = reviews.map((r) => ({ ...r, reviewer: formatReviewer(names.get(r.reviewer_id)) }));
+  const withNames = reviews.map((r) => toPublicReview(r, names));
   const average = reviews.length > 0
     ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10
     : 0;
@@ -93,24 +92,6 @@ export async function POST(request: Request) {
 
   const review = await addReview(planId, user.id, rating, feedback);
   const names = await getUserNames([user.id]);
-  const withReviewer = { ...review, reviewer: formatReviewer(names.get(user.id)) };
+  const withReviewer = toPublicReview(review, names);
   return NextResponse.json({ review: withReviewer }, { status: 201 });
-}
-
-/**
- * Публичное представлениеоценщика.
- *
- * Раньше наружу отдавался email каждого оценщика, то есть любой
- * аутентифицированный пользователь мог собрать адреса всех, кто когда-либо
- * оставлял запись. Email — персональные данные, и для показа имени он
- * не нужен.
- *
- * Для пользователя без имени показываем локальную часть адреса: она
- * не раскрывает ни домен, ни сам почтовый ящик.
- */
-function formatReviewer(name: UserNameRow | undefined): { name: string } {
-  if (!name) return { name: "Пользователь" };
-  const display = name.fullName?.trim();
-  if (display) return { name: display };
-  return { name: name.email.split("@")[0] ?? "Учитель" };
 }

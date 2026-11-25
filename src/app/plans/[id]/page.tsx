@@ -32,7 +32,8 @@ import { getAssignedSchoolClassNames } from "@/lib/school-permissions";
 import { hasSchoolPermission } from "@/lib/school/role-matrix";
 import { siteUrl } from "@/lib/site";
 import { resolveWatermark } from "@/lib/billing/watermark";
-import { getComments, getReviews, getUserNames } from "@/lib/comments";
+import { getComments, getReviews, getUserNames, toPublicComment, toPublicReview } from "@/lib/comments";
+import type { PublicComment, PublicReview } from "@/lib/comments";
 import { log } from "@/lib/logger";
 import type { LessonPlanRow } from "@/lib/types/ksp";
 import { Archive, Clock, Download, Edit, FileSpreadsheet, Gamepad2, Grid3x3, History as HistoryIcon, Layers, MessageSquareText, PlusCircle, Presentation, Printer, Radio, ScrollText, Users } from "lucide-react";
@@ -108,31 +109,6 @@ export default async function PlanViewPage({
     ],
   } : undefined;
 
-  // Комментарии и отзывы.
-  interface CommentWithAuthor {
-    id: string;
-    plan_id: string;
-    user_id: string;
-    text: string;
-    parent_id: string | null;
-    created_at: string;
-    updated_at: string;
-    author: { name: string; email: string };
-  }
-  interface ReviewWithReviewer {
-    id: string;
-    plan_id: string;
-    reviewer_id: string;
-    rating: number;
-    feedback: string;
-    created_at: string;
-    reviewer: { name: string; email: string };
-  }
-  const named = (names: Awaited<ReturnType<typeof getUserNames>>, id: string) => {
-    const found = names.get(id);
-    return found ? { name: found.fullName || found.email, email: found.email } : { name: "Пользователь", email: "" };
-  };
-
   // Всё ниже от плана зависит, а друг от друга нет. Раньше около 12 запросов к базе шли
   // по очереди, и сервер отвечал за 3,7 с; теперь они идут одновременно.
   const loadSubjectName = async () => {
@@ -173,22 +149,22 @@ export default async function PlanViewPage({
     }
   };
   // Комментарии и отзывы некритичны: при сбое показываем пустые списки.
-  const loadComments = async (): Promise<CommentWithAuthor[]> => {
+  const loadComments = async (): Promise<PublicComment[]> => {
     try {
       if (!isMongoConfigured() || !user) return [];
       const rawComments = await getComments(plan.id);
       const names = await getUserNames(rawComments.map((c) => c.user_id));
-      return rawComments.map((c) => ({ ...c, author: named(names, c.user_id) }));
+      return rawComments.map((c) => toPublicComment(c, names));
     } catch {
       return [];
     }
   };
-  const loadReviews = async (): Promise<ReviewWithReviewer[]> => {
+  const loadReviews = async (): Promise<PublicReview[]> => {
     try {
       if (!isMongoConfigured() || !user) return [];
       const rawReviews = await getReviews(plan.id);
       const names = await getUserNames(rawReviews.map((r) => r.reviewer_id));
-      return rawReviews.map((r) => ({ ...r, reviewer: named(names, r.reviewer_id) }));
+      return rawReviews.map((r) => toPublicReview(r, names));
     } catch {
       return [];
     }

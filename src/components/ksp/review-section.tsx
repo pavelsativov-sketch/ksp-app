@@ -5,21 +5,9 @@ import { Star, Send, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TimeAgo } from "@/components/ksp/time-ago";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import type { PublicReview } from "@/lib/comments";
 
-interface Reviewer {
-  name: string;
-  email: string;
-}
-
-interface Review {
-  id: string;
-  plan_id: string;
-  reviewer_id: string;
-  rating: number;
-  feedback: string;
-  created_at: string;
-  reviewer: Reviewer;
-}
+type Review = PublicReview;
 
 interface Props {
   planId: string;
@@ -45,9 +33,9 @@ function avatarColor(id: string): string {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-function Avatar({ name, userId }: { name: string; userId: string }) {
+function Avatar({ name }: { name: string }) {
   return (
-    <span className={`inline-flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${avatarColor(userId)}`}>
+    <span className={`inline-flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${avatarColor(name)}`}>
       {getInitial(name)}
     </span>
   );
@@ -198,7 +186,7 @@ export function ReviewSection({ planId, initialReviews, initialAverage, initialC
               {reviews.map((review) => (
                 <div key={review.id} className="rounded-lg border border-border bg-surface p-3">
                   <div className="flex items-start gap-3">
-                    <Avatar name={displayName(review)} userId={review.reviewer_id} />
+                    <Avatar name={displayName(review)} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold">{displayName(review)}</span>

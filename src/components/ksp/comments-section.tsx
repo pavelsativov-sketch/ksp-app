@@ -5,22 +5,9 @@ import { MessageCircle, Reply, Trash2, Send, ChevronDown, ChevronUp } from "luci
 import { Button } from "@/components/ui/button";
 import { TimeAgo } from "@/components/ksp/time-ago";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import type { PublicComment } from "@/lib/comments";
 
-interface Author {
-  name: string;
-  email: string;
-}
-
-interface Comment {
-  id: string;
-  plan_id: string;
-  user_id: string;
-  text: string;
-  parent_id: string | null;
-  created_at: string;
-  updated_at: string;
-  author: Author;
-}
+type Comment = PublicComment;
 
 interface Props {
   planId: string;
@@ -43,10 +30,10 @@ function avatarColor(id: string): string {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-function Avatar({ name, userId, size = "md" }: { name: string; userId: string; size?: "sm" | "md" }) {
+function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
   const sizeClass = size === "sm" ? "size-7 text-xs" : "size-9 text-sm";
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white ${sizeClass} ${avatarColor(userId)}`}>
+    <span className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white ${sizeClass} ${avatarColor(name)}`}>
       {getInitial(name)}
     </span>
   );
@@ -256,7 +243,7 @@ function CommentItem({
   return (
     <div className={`rounded-lg border border-border bg-surface p-3 ${isReply ? "ml-4" : ""}`}>
       <div className="flex items-start gap-3">
-        <Avatar name={displayName(comment)} userId={comment.user_id} size={isReply ? "sm" : "md"} />
+        <Avatar name={displayName(comment)} size={isReply ? "sm" : "md"} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold">{displayName(comment)}</span>

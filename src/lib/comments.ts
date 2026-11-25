@@ -182,3 +182,50 @@ export async function getUserNames(userIds: string[]): Promise<Map<string, UserN
   }
   return map;
 }
+
+/**
+ * Имя автора для показа другим: только полное имя, иначе общее «Учитель».
+ * Email (и даже его локальная часть) — персональные данные, наружу не отдаём.
+ */
+export function publicUserName(name: UserNameRow | undefined): string {
+  if (!name) return "Пользователь";
+  return name.fullName?.trim() || "Учитель";
+}
+
+export interface PublicComment {
+  id: string;
+  parent_id: string | null;
+  text: string;
+  created_at: string;
+  author: { name: string };
+}
+
+export interface PublicReview {
+  id: string;
+  rating: number;
+  feedback: string;
+  created_at: string;
+  reviewer: { name: string };
+}
+
+/** Комментарий для клиента: без user_id и email автора. */
+export function toPublicComment(c: CommentRow, names: Map<string, UserNameRow>): PublicComment {
+  return {
+    id: c.id,
+    parent_id: c.parent_id,
+    text: c.text,
+    created_at: c.created_at,
+    author: { name: publicUserName(names.get(c.user_id)) },
+  };
+}
+
+/** Отзыв для клиента: без reviewer_id и email автора. */
+export function toPublicReview(r: ReviewRow, names: Map<string, UserNameRow>): PublicReview {
+  return {
+    id: r.id,
+    rating: r.rating,
+    feedback: r.feedback,
+    created_at: r.created_at,
+    reviewer: { name: publicUserName(names.get(r.reviewer_id)) },
+  };
+}

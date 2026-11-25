@@ -3,8 +3,7 @@ import { z } from "zod";
 import { getDb, COL, isMongoConfigured, toObjectId } from "@/lib/mongo";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
-import { addComment, deleteComment, getComments, getUserNames } from "@/lib/comments";
-import type { UserNameRow } from "@/lib/comments";
+import { addComment, deleteComment, getComments, getUserNames, toPublicComment } from "@/lib/comments";
 
 export const runtime = "nodejs";
 
@@ -47,7 +46,7 @@ export async function GET(request: Request) {
   const comments = await getComments(planId);
   const userIds = comments.map((c) => c.user_id);
   const names = await getUserNames(userIds);
-  const withNames = comments.map((c) => ({ ...c, author: formatAuthor(names.get(c.user_id)) }));
+  const withNames = comments.map((c) => toPublicComment(c, names));
   return NextResponse.json({ comments: withNames }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -92,7 +91,7 @@ export async function POST(request: Request) {
 
   const comment = await addComment(planId, user.id, text, parentId);
   const names = await getUserNames([user.id]);
-  const withAuthor = { ...comment, author: formatAuthor(names.get(user.id)) };
+  const withAuthor = toPublicComment(comment, names);
   return NextResponse.json({ comment: withAuthor }, { status: 201 });
 }
 
@@ -113,22 +112,4 @@ export async function DELETE(request: Request) {
   const deleted = await deleteComment(commentId, user.id);
   if (!deleted) return NextResponse.json({ error: "Не удалось удалить комментарий" }, { status: 404 });
   return NextResponse.json({ ok: true });
-}
-
-/**
- * Публичное представлениеавтора.
- *
- * Раньше наружу отдавался email каждого комментатора, то есть любой
- * аутентифицированный пользователь мог собрать адреса всех, кто когда-либо
- * оставлял запись. Email — персональные данные, и для показа имени он
- * не нужен.
- *
- * Для пользователя без имени показываем локальную часть адреса: она
- * не раскрывает ни домен, ни сам почтовый ящик.
- */
-function formatAuthor(name: UserNameRow | undefined): { name: string } {
-  if (!name) return { name: "Пользователь" };
-  const display = name.fullName?.trim();
-  if (display) return { name: display };
-  return { name: name.email.split("@")[0] ?? "Учитель" };
 }
