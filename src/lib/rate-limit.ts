@@ -53,11 +53,10 @@ export async function isDistributedLimiterActive(): Promise<boolean> {
 /**
  * IP клиента для ключа ограничения частоты.
  *
- * За Cloudflare честен только `cf-connecting-ip`: edge перезаписывает его сам,
- * тогда как x-real-ip / x-forwarded-for клиент может подделать и обойти
- * лимиты ротацией заголовков. Вне CF доверенный заголовок включается явно
- * (например, за nginx: TRUSTED_IP_HEADER=x-real-ip); без него все клиенты
- * попадают в общий бакет "unknown" — лимиты строже, а не слабее (fail-closed).
+ * Порядок: заголовок из TRUSTED_IP_HEADER (за Cloudflare — cf-connecting-ip,
+ * за nginx — x-real-ip) → на Vercel `x-real-ip`, который ставит платформа →
+ * иначе общий бакет "unknown" — лимиты строже, а не слабее (fail-closed).
+ * Остальные заголовки клиент подделывает и обходит лимиты их ротацией.
  */
 export function clientIp(request: Request): string {
   return clientIpFromHeaders(request.headers);
@@ -73,8 +72,8 @@ export function clientIp(request: Request): string {
  * ротацией заголовка.
  */
 export function clientIpFromHeaders(headers: Headers): string {
-  const cf = headers.get("cf-connecting-ip")?.trim();
-  if (cf) return cf;
+  // cf-connecting-ip не читаем по умолчанию: приложение на Vercel, а не за Cloudflare, и клиент
+  // подставил бы любой адрес. За CF его включают явно: TRUSTED_IP_HEADER=cf-connecting-ip.
   const trustedHeader = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
   if (trustedHeader) {
     const value = headers.get(trustedHeader)?.split(",")[0]?.trim();
