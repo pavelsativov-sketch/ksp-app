@@ -36,7 +36,8 @@ export async function GET() {
     page_count: d.page_count,
     chunk_count: d.chunk_count,
     visibility: d.visibility,
-    owner_id: d.owner_id,
+    // Чужой owner_id — id другого пользователя; клиенту он нужен только чтобы узнать свои и системные.
+    owner_id: d.owner_id === user?.id || d.owner_id === "system:armanpv" ? d.owner_id : null,
     armanpv_id: d.armanpv_id ?? null,
     source_url: d.source_url ?? null,
     cover_url: d.cover_url ?? null,

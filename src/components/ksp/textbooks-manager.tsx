@@ -50,7 +50,7 @@ interface Textbook {
   page_count: number | null;
   chunk_count: number;
   visibility: "private" | "unlisted" | "public";
-  owner_id: string;
+  owner_id: string | null;
   armanpv_id?: string | null;
   source_url?: string | null;
   cover_url?: string | null;
@@ -712,8 +712,9 @@ export function TextbooksManager({ subjects }: { subjects: SubjectRow[] }) {
           ) : (
             <ul className="divide-y divide-border">
               {items.map((t) => {
-                const canAdvanceEmbeddings =
-                  t.owner_id === currentUserId || t.owner_id === "system:armanpv";
+                // owner_id приходит только для своих и системных учебников, у чужих — null.
+                const isMine = t.owner_id !== null && t.owner_id === currentUserId;
+                const canAdvanceEmbeddings = isMine || t.owner_id === "system:armanpv";
                 return (
                   <li key={t.id} className="py-3 flex items-center gap-3">
                     <BookOpen className="w-5 h-5 text-muted-foreground shrink-0" />
@@ -792,7 +793,7 @@ export function TextbooksManager({ subjects }: { subjects: SubjectRow[] }) {
                         </div>
                       )}
                     </div>
-                    {t.owner_id === currentUserId && (
+                    {isMine && (
                       <Button
                         variant="ghost"
                         size="sm"
