@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isBoundedPlan } from "@/lib/plan-versions";
 import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
@@ -13,7 +14,8 @@ const bodySchema = z.object({
       subject: z.string().max(200).optional(),
       grade: z.number().int().min(1).max(11).optional(),
       language: z.enum(["ru", "kz"]).optional(),
-      content: z.unknown().optional(),
+      // Снимок плана: тот же предел объёма, что при сохранении плана, до JSON.stringify в промпт.
+      content: z.unknown().refine(isBoundedPlan, "План слишком большой").optional(),
     })
     .optional(),
   history: z

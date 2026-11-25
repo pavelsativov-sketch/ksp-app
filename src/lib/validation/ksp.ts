@@ -128,6 +128,16 @@ export const kspContentSchema = z.object({
   kit: lessonKitSchema.optional(),
 });
 
+/**
+ * Контекст урока для раздаточных (уходит в промпт ИИ): те же пределы, что у плана.
+ * Цель приходит строкой «код текст», поэтому к тексту добавлен запас на код.
+ */
+export const handoutKspContextSchema = z.object({
+  learningObjectives: z.array(z.string().max(MAX_TEXT_LENGTH + 101)).max(MAX_LIST_ITEMS).default([]),
+  assessmentCriteria: z.array(z.string().max(MAX_TEXT_LENGTH)).max(MAX_LIST_ITEMS).default([]),
+  stages: z.array(z.object({ stage: z.string().max(50), activities: z.string().max(MAX_TEXT_LENGTH) })).max(10).default([]),
+});
+
 export const lessonPlanMetaSchema = z.object({
   title: nonEmptyText,
   subject_id: objectId.nullable().default(null),

@@ -12,8 +12,8 @@ export const runtime = "nodejs";
 
 const bodySchema = z.object({
   kind: z.enum(["worksheet", "flashcards", "crossword"]),
-  topic: z.string().trim().min(1),
-  subject: z.string().trim().min(1),
+  topic: z.string().trim().min(1).max(2_000),
+  subject: z.string().trim().min(1).max(200),
   grade: z.coerce.number().int().min(1).max(11),
   language: z.enum(["ru", "kz"]).default("ru"),
   count: z.coerce.number().int().min(3).max(30).default(8),

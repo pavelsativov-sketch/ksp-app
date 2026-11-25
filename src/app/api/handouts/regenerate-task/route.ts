@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { handoutKspContextSchema } from "@/lib/validation/ksp";
 import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { regenerateWorksheetTask } from "@/lib/handouts/generate";
@@ -26,11 +27,7 @@ const bodySchema = z.object({
   stage: z.enum(["start", "middle", "end"]).default("middle"),
   points: z.coerce.number().int().min(0).max(10).default(1),
   avoidPrompts: z.array(z.string().max(1000)).max(10).optional().default([]),
-  kspContext: z.object({
-    learningObjectives: z.array(z.string()).default([]),
-    assessmentCriteria: z.array(z.string()).default([]),
-    stages: z.array(z.object({ stage: z.string(), activities: z.string() })).default([]),
-  }).optional(),
+  kspContext: handoutKspContextSchema.optional(),
 });
 
 export async function POST(request: Request) {
