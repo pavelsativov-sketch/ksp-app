@@ -8,7 +8,7 @@ const MAX_SUBMIT_BYTES = 64 * 1024;
 /** Сдача учеником: серверная проверка, сохраняется лучший результат. Вход не нужен. */
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  if (!/^[a-z0-9]{4,12}$/i.test(code)) {
+  if (!/^\d{6}$/.test(code)) {
     return NextResponse.json({ error: "Некорректный код выдачи." }, { status: 400 });
   }
   const [byIp, byCode] = await Promise.all([

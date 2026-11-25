@@ -12,7 +12,7 @@ import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { isEmailConfigured, notifyAdmins, renderMektyEmail, sendEmail } from "@/lib/mailer";
 
 const passwordSchema = z.string().min(10, "Пароль должен содержать минимум 10 символов").max(128);
-const loginSchema = z.object({ email: z.email({ error: "Некорректный email" }), password: passwordSchema });
+const loginSchema = z.object({ email: z.email({ error: "Некорректный email" }).max(254), password: passwordSchema });
 const registerSchema = loginSchema.extend({ fullName: z.string().trim().min(2, "Укажите имя").max(200) });
 
 /**
@@ -391,7 +391,7 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-const requestResetSchema = z.object({ email: z.email({ error: "Некорректный email" }) });
+const requestResetSchema = z.object({ email: z.email({ error: "Некорректный email" }).max(254) });
 
 /**
  * Запрос сброса пароля. Всегда отвечает одинаково (не раскрываем наличие
