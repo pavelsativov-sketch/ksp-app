@@ -32,7 +32,6 @@ import { getSchoolClasses, requireSchoolAccess } from "@/lib/school";
 import { getAssignedSchoolClassNames } from "@/lib/school-permissions";
 import { hasSchoolPermission } from "@/lib/school/role-matrix";
 import { siteUrl } from "@/lib/site";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { getComments, getReviews, getUserNames, toPublicComment, toPublicReview } from "@/lib/comments";
 import type { PublicComment, PublicReview } from "@/lib/comments";
 import { log } from "@/lib/logger";
@@ -170,28 +169,18 @@ export default async function PlanViewPage({
       return [];
     }
   };
-  // КТП — фича Pro: флаг для билдера (сам роут тоже проверяет тариф).
-  const loadCanUseKtp = async () => {
-    if (!user) return true;
-    try {
-      const { getPlanForUser } = await import("@/lib/billing/quota");
-      return (await getPlanForUser(user.id)).limits.ktp === true;
-    } catch {
-      return true; // при сбое биллинга решает серверный роут
-    }
-  };
+  const canUseKtp = true;
+  const printWatermark = false;
 
-  const [subjectName, approval, likeState, comments, reviews, printWatermark, canUseKtp, linkedClass] = await Promise.all([
+  const [subjectName, approval, likeState, comments, reviews, linkedClass] = await Promise.all([
     loadSubjectName(),
     loadApproval(),
     loadLikes(),
     loadComments(),
     loadReviews(),
-    // Печатная версия (PDF через браузер) — с пометкой для Free/анонима.
-    resolveWatermark(user),
-    loadCanUseKtp(),
     isOwner && user && plan.class_id ? getClassById(user.id, plan.class_id).catch(() => null) : Promise.resolve(null),
   ]);
+  void printWatermark;
   const { approvalSchool, dict } = approval;
   const approvalClassNames = approval.classNames;
   const approvalLocale = dict.locale;
@@ -403,9 +392,6 @@ export default async function PlanViewPage({
             canReview={Boolean(user) && !isOwner}
           />
         </div>
-      )}
-      {printWatermark && (
-        <p className="print-watermark">Создано в Mekty — бесплатный тариф</p>
       )}
     </div>
   );

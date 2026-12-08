@@ -85,11 +85,13 @@ describe("H1: задачи агента расходуют квоту assist", (
 });
 
 describe("H2: дневной лимит команд терминала", () => {
-  it("бесплатный тариф: 200 команд в сутки, затем понятный отказ", async () => {
+  it("базовый дневной лимит: 200 команд в сутки, затем понятный отказ без упоминания тарифов", async () => {
     denyKey("agent:terminal:day:");
     const res = await terminalPost("ls");
     expect(res.status).toBe(429);
-    expect((await res.json()).error).toMatch(/бесплатном тарифе \(200\)/);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/Дневной лимит команд терминала \(200\)/);
+    expect(body.error).not.toMatch(/Pro|тариф/i);
     expect(mock.rate).toHaveBeenCalledWith(`agent:terminal:day:${userId}`, 200, 86_400_000);
     expect(mock.runtime).not.toHaveBeenCalled();
   });

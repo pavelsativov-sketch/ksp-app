@@ -28,8 +28,8 @@ export const PLANS: Readonly<Record<Plan, PlanDocument>> = {
   free: {
     id: "free",
     limits: {
-      kspPerMonth: 3, assistPerMonth: 30, handoutsWatermark: true,
-      ktp: false, textbooks: 0, images: 0,
+      kspPerMonth: null, assistPerMonth: null, handoutsWatermark: false,
+      ktp: true, textbooks: 10, images: null,
     },
     kspFairUsePerMonth: null,
   },
@@ -38,9 +38,9 @@ export const PLANS: Readonly<Record<Plan, PlanDocument>> = {
     id: "pro",
     limits: {
       kspPerMonth: null, assistPerMonth: null, handoutsWatermark: false,
-      ktp: true, textbooks: 3, images: 50,
+      ktp: true, textbooks: 10, images: null,
     },
-    kspFairUsePerMonth: 60,
+    kspFairUsePerMonth: null,
   },
 };
 

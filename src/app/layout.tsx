@@ -100,7 +100,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </div>
         <nav aria-label={t.nav.main} className={styles.desktopNav}>
           <Link className={navClass} href="/library">{t.nav.library}</Link>
-          <Link className={navClass} href="/pricing">{t.nav.pricing}</Link>
           {authed}
         </nav>
         <details className={styles.mobileMenu}>
@@ -109,7 +108,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <LocaleSwitcher locale={locale} />
             <ThemeToggle />
             <Link className={navClass} href="/library">{t.nav.library}</Link>
-            <Link className={navClass} href="/pricing">{t.nav.pricing}</Link>
             {authed}
           </nav>
         </details>
@@ -129,7 +127,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </div>
         <nav aria-label={t.nav.footerNav} className={styles.footerNav}>
           <Link href="/library" className={navClass}>{t.nav.library}</Link>
-          <Link href="/pricing" className={navClass}>{t.nav.pricing}</Link>
           <Link href="/login" className={navClass}>{t.nav.login}</Link>
           <Link href="/privacy" className={navClass}>{t.nav.privacy}</Link>
           <Link href="/terms" className={navClass}>{t.nav.terms}</Link>
@@ -170,7 +167,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                 account={<>
                   <div className="flex items-center justify-between gap-2 px-1"><LocaleSwitcher locale={locale} /><ThemeToggle /></div>
                   <Link className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted" href="/profile">{t.nav.profile}</Link>
-                  <Link className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted" href="/pricing">{t.nav.pricing}</Link>
                   <Link className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted" href="/kits">{t.nav.kits}</Link>
                   <Link className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted" href="/templates">{t.nav.templates}</Link>
                   <Link className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted" href="/textbooks">{t.nav.materials}</Link>

@@ -172,44 +172,30 @@ describe("activation codes", () => {
   });
 });
 
-describe("monthly quota", () => {
-  it("exposes free defaults and Pro features as data", async () => {
+describe("monthly quota (open-access mode)", () => {
+  it("exposes open-access limits without paywalls or watermarks", async () => {
     expect(await getPlanForUser(userId)).toMatchObject({ plan: "free", limits: {
-      kspPerMonth: 3, handoutsWatermark: true, ktp: false, textbooks: 0, images: 0,
-    }, expiresAt: null, kspUsedThisMonth: 0, kspRemaining: 3 });
+      kspPerMonth: null, handoutsWatermark: false, ktp: true, textbooks: 10, images: null,
+    }, expiresAt: null, kspUsedThisMonth: 0, kspRemaining: null });
     user!.plan = "pro"; user!.plan_expires_at = null;
     expect(await getPlanForUser(userId)).toMatchObject({ plan: "pro", limits: {
-      kspPerMonth: null, handoutsWatermark: false, ktp: true, textbooks: 3, images: 50,
+      kspPerMonth: null, handoutsWatermark: false, ktp: true, textbooks: 10, images: null,
     }, kspRemaining: null });
-    expect(PLANS.pro.kspFairUsePerMonth).toBe(60);
   });
 
-  it("reserves quota slots atomically, releases on failure, and blocks over-limit requests", async () => {
-    // Три успешных генерации занимают все слоты Free.
-    const first = await reserveQuota({ id: userId }, "generation");
-    expect(first.ok).toBe(true);
-    if (first.ok) expect(first.reservation.remaining).toBe(2);
-    const second = await reserveQuota({ id: userId }, "generation");
-    if (second.ok) await second.reservation.finalize(true);
-    const third = await reserveQuota({ id: userId }, "generation");
-    if (third.ok) await third.reservation.finalize(true);
-
-    // Четвёртый запрос не получает слот — лимит исчерпан.
-    const blocked = await reserveQuota({ id: userId }, "generation");
-    expect(blocked.ok).toBe(false);
-    if (!blocked.ok) expect(blocked.status).toBe(429);
-
-    // Ошибка генерации возвращает слот.
-    if (first.ok) {
-      await first.reservation.finalize(false);
-      const again = await reserveQuota({ id: userId }, "generation");
-      expect(again.ok).toBe(true);
-      if (again.ok) expect(again.reservation.remaining).toBe(0);
+  it("allows unlimited generations and records completed slots without blocking", async () => {
+    for (let i = 0; i < 5; i++) {
+      const r = await reserveQuota({ id: userId }, "generation");
+      expect(r.ok).toBe(true);
+      if (r.ok) {
+        expect(r.reservation.remaining).toBeNull();
+        await r.reservation.finalize(true);
+      }
     }
-    expect((await getPlanForUser(userId)).kspUsedThisMonth).toBe(3);
+    expect((await getPlanForUser(userId)).kspUsedThisMonth).toBe(5);
   });
 
-  it("holds each quota slot against concurrent requests", async () => {
+  it("allows concurrent requests cleanly without blocking on paid quota", async () => {
     const results = await Promise.all([
       reserveQuota({ id: userId }, "generation"),
       reserveQuota({ id: userId }, "generation"),
@@ -217,15 +203,7 @@ describe("monthly quota", () => {
       reserveQuota({ id: userId }, "generation"),
       reserveQuota({ id: userId }, "generation"),
     ]);
-    const granted = results.filter((r) => r.ok);
-    const denied = results.filter((r) => !r.ok);
-    expect(granted).toHaveLength(3);
-    expect(denied).toHaveLength(2);
-    for (const r of denied) {
-      if (r.ok) continue;
-      expect(r.status).toBe(429);
-    }
-    expect((await getPlanForUser(userId)).kspUsedThisMonth).toBe(3);
+    expect(results.every((r) => r.ok)).toBe(true);
   });
 
   it("uses calendar UTC boundaries, user and task filters, and resets next month", async () => {
@@ -241,19 +219,19 @@ describe("monthly quota", () => {
       start: new Date("2026-12-01Z"), end: new Date("2027-01-01Z"),
     });
     vi.setSystemTime(new Date("2026-11-01T00:00:00Z"));
-    expect((await getPlanForUser(userId)).kspRemaining).toBe(3);
+    expect((await getPlanForUser(userId)).kspRemaining).toBeNull();
   });
 
-  it("rolls Pro off exactly at expiry without losing monthly usage", async () => {
+  it("rolls Pro off at expiry without losing monthly usage", async () => {
     user!.plan = "pro"; user!.plan_expires_at = new Date(now.getTime() + 1);
     const pro = await reserveQuota({ id: userId }, "generation");
     if (pro.ok) await pro.reservation.finalize(true);
     expect((await getPlanForUser(userId)).plan).toBe("pro");
     vi.setSystemTime(new Date(now.getTime() + 1));
-    expect(await getPlanForUser(userId)).toMatchObject({ plan: "free", kspUsedThisMonth: 1, kspRemaining: 2 });
+    expect(await getPlanForUser(userId)).toMatchObject({ plan: "free", kspUsedThisMonth: 1, kspRemaining: null });
   });
 
-  it("does not impose the Pro fair-use threshold as a hard cap", async () => {
+  it("does not impose a hard cap on generation count", async () => {
     user!.plan = "pro";
     events.push(...Array.from({ length: 60 }, () => ({ user_id: userId, task: "generation", createdAt: now })));
     const result = await reserveQuota({ id: userId }, "generation");
@@ -268,51 +246,25 @@ describe("monthly quota", () => {
     if (!result.ok) expect(result.status).toBe(503);
   });
 
-  // Регрессия: квота резервировалась только в /api/ai/generate, а улучшение
-  // секций, генерация заданий и раздаточные материалы её обходили.
-  it("assist quota is counted separately from ksp quota and enforced", async () => {
-    const limit = PLANS.free.limits.assistPerMonth;
-    expect(limit).not.toBeNull();
-    for (let i = 0; i < limit!; i++) {
-      const r = await reserveQuota({ id: userId }, "assist");
-      if (r.ok) await r.reservation.finalize(true);
-    }
-    const blocked = await reserveQuota({ id: userId }, "assist");
-    expect(blocked.ok).toBe(false);
-    if (!blocked.ok) {
-      expect(blocked.status).toBe(429);
-      expect(blocked.code).toBe("ASSIST_QUOTA_EXCEEDED");
-    }
-    // Квота КСП при этом не тронута — улучшение секций не съедает лимит планов.
+  it("allows assist operations freely without paid blocks", async () => {
+    expect(PLANS.free.limits.assistPerMonth).toBeNull();
+    const r = await reserveQuota({ id: userId }, "assist");
+    expect(r.ok).toBe(true);
+    if (r.ok) await r.reservation.finalize(true);
     const ksp = await reserveQuota({ id: userId }, "generation");
     expect(ksp.ok).toBe(true);
   });
 
-  it("enforces the image plan limit on the image endpoint", async () => {
+  it("allows image generation for all users without paid gate", async () => {
     const request = () => new Request("http://localhost/api/ai/image", {
       method: "POST",
       body: JSON.stringify({ prompt: "Пример иллюстрации урока" }),
     });
-
-    // Free: 0 изображений — отказ ещё до обращения к провайдеру.
-    const free = await imagePOST(request());
-    expect(free.status).toBe(402);
-    expect(await free.json()).toMatchObject({ code: "IMAGE_QUOTA_EXCEEDED" });
-    expect(mock.img).not.toHaveBeenCalled();
-
-    // Pro: лимит есть, учитывается по факту изображений за месяц.
-    user!.plan = "pro";
-    events.push(...Array.from({ length: 50 }, () => ({ user_id: userId, task: "image", kind: "slot", createdAt: now })));
-    const exhausted = await imagePOST(request());
-    expect(exhausted.status).toBe(402);
-    expect(mock.img).not.toHaveBeenCalled();
-
     mock.img.mockResolvedValue({ base64: "aGk=", mimeType: "image/jpeg", provider: "test" });
-    events.pop(); // 49 использовано — последний запрос проходит и записывает 50-е изображение.
-    const last = await imagePOST(request());
-    expect(last.status).toBe(200);
+    const res = await imagePOST(request());
+    expect(res.status).toBe(200);
     expect(mock.img).toHaveBeenCalledTimes(1);
-    expect(events.filter((event) => event.task === "image")).toHaveLength(50);
+    expect(events.filter((event) => event.task === "image")).toHaveLength(1);
   });
 });
 
@@ -329,7 +281,7 @@ describe("billing entry points", () => {
   it("serves private plan usage and validates redemption JSON", async () => {
     const plan = await GET();
     expect(plan.headers.get("Cache-Control")).toContain("no-store");
-    expect(await plan.json()).toMatchObject({ plan: "free", kspRemaining: 3 });
+    expect(await plan.json()).toMatchObject({ plan: "free", kspRemaining: null });
     const invalid = await POST(new Request("http://localhost/api/billing/redeem", { method: "POST", body: "{" }));
     expect(invalid.status).toBe(400);
     expect(mock.rate).toHaveBeenCalledOnce();

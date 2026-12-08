@@ -57,10 +57,10 @@ it("does not submit empty topics", () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("free plan sees an upgrade note instead of the form", () => {
+it("renders KTP form freely without any Pro paywall", () => {
   openBuilder(false);
-  expect(screen.getByText(/тарифа Pro/)).toBeTruthy();
-  expect(screen.queryByLabelText(/Темы уроков/)).toBeNull();
+  expect(screen.queryByText(/тарифа Pro/)).toBeNull();
+  expect(screen.getByLabelText(/Темы уроков/)).toBeTruthy();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 

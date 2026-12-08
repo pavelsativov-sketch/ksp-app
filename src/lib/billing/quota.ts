@@ -94,19 +94,19 @@ const QUOTA_CONFIG: Record<QuotaKind, {
     limitKey: "kspPerMonth",
     status: 429,
     code: "KSP_QUOTA_EXCEEDED",
-    message: "Лимит бесплатных КСП на этот месяц исчерпан. Подключите Pro или дождитесь следующего месяца.",
+    message: "Достигнут временный лимит генераций КСП. Попробуйте позже.",
   },
   assist: {
     limitKey: "assistPerMonth",
     status: 429,
     code: "ASSIST_QUOTA_EXCEEDED",
-    message: "Лимит AI-операций на этот месяц исчерпан. Подключите Pro или дождитесь следующего месяца.",
+    message: "Достигнут временный лимит AI-операций. Попробуйте позже.",
   },
   image: {
     limitKey: "images",
-    status: 402,
+    status: 429,
     code: "IMAGE_QUOTA_EXCEEDED",
-    message: "Лимит изображений по тарифу на этот месяц исчерпан. Подключите Pro или дождитесь следующего месяца.",
+    message: "Достигнут временный лимит генерации изображений. Попробуйте позже.",
   },
 };
 

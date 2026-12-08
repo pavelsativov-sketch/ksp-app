@@ -11,9 +11,9 @@ describe("bonusGenerations / effectiveLimits", () => {
     expect(bonusGenerations(null, now)).toBe(0);
   });
 
-  it("keeps Pro unlimited and does not mutate the shared plan table", () => {
+  it("keeps all plans unlimited in open-access mode without mutating shared table", () => {
     expect(effectiveLimits({ plan: "pro", plan_expires_at: null, bonus_generations: 5 }, now).kspPerMonth).toBeNull();
-    expect(effectiveLimits({ bonus_generations: 5 }, now).kspPerMonth).toBe(8);
-    expect(PLANS.free.limits.kspPerMonth).toBe(3);
+    expect(effectiveLimits({ bonus_generations: 5 }, now).kspPerMonth).toBeNull();
+    expect(PLANS.free.limits.kspPerMonth).toBeNull();
   });
 });

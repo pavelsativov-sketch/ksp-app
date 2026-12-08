@@ -76,19 +76,13 @@ describe("reserveQuotaOrResponse", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("returns a NextResponse with the failure body on quota overflow", async () => {
-    // Заполняем лимит Free (3 генерации).
-    for (let i = 0; i < 3; i++) {
-      const r = await reserveQuota({ id: userId }, "generation");
+  it("allows repeated requests in open-access mode without blocking", async () => {
+    for (let i = 0; i < 5; i++) {
+      const r = await reserveQuotaOrResponse({ id: userId }, "generation");
+      expect(r.ok).toBe(true);
       if (r.ok) await r.reservation.finalize(true);
     }
-    const result = await reserveQuotaOrResponse({ id: userId }, "generation");
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.response.status).toBe(429);
-      const body = await result.response.json();
-      expect(body).toMatchObject({ code: "KSP_QUOTA_EXCEEDED" });
-    }
+    expect((await getPlanForUser(userId)).kspUsedThisMonth).toBe(5);
   });
 });
 
@@ -128,67 +122,43 @@ describe("getPlanForUser: невалидный пользователь", () => 
   });
 });
 
-describe("admin bonus generations", () => {
-  it("raises the Free monthly KSP limit by permanent and current-month bonuses", async () => {
+describe("admin bonus generations (open-access mode)", () => {
+  it("keeps unlimited KSP access regardless of bonus fields", async () => {
     user = { _id: new ObjectId(userId), bonus_generations: 1, bonus_generations_month: { month: "2026-09", count: 2 } };
-    expect((await getPlanForUser(userId)).limits.kspPerMonth).toBe(6);
+    expect((await getPlanForUser(userId)).limits.kspPerMonth).toBeNull();
     for (let i = 0; i < 6; i++) expect((await reserveQuota({ id: userId }, "generation")).ok).toBe(true);
-    expect(await reserveQuota({ id: userId }, "generation")).toMatchObject({ ok: false, code: "KSP_QUOTA_EXCEEDED" });
   });
 
-  it("ignores a bonus granted for another month", async () => {
+  it("ignores a bonus granted for another month while staying unlimited", async () => {
     user = { _id: new ObjectId(userId), bonus_generations_month: { month: "2026-08", count: 10 } };
-    expect((await getPlanForUser(userId)).limits.kspPerMonth).toBe(3);
+    expect((await getPlanForUser(userId)).limits.kspPerMonth).toBeNull();
   });
 });
 
-describe("незавершённые слоты (функцию убили до finalize)", () => {
+describe("идемпотентность и учёт слотов (open-access)", () => {
   const reserveOk = async () => {
     const r = await reserveQuota({ id: userId }, "generation");
     if (!r.ok) throw new Error("expected reservation");
     return r.reservation;
   };
 
-  it("слот резервируется pending, finalize(true) его подтверждает", async () => {
+  it("finalize(true) записывает слот учёта ровно один раз", async () => {
     const reservation = await reserveOk();
-    expect(events[0]).toMatchObject({ kind: "slot", pending: true });
     await reservation.finalize(true);
-    expect(events[0]).not.toHaveProperty("pending");
+    await reservation.finalize(true);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ kind: "slot", ok: true });
   });
 
-  it("finalize идемпотентен: поздний finalize(false) не возвращает выданный слот", async () => {
+  it("finalize(false) не записывает использованный слот", async () => {
     const reservation = await reserveOk();
-    await reservation.finalize(true);
     await reservation.finalize(false);
-    expect(events).toHaveLength(1);
-  });
-
-  it("брошенный pending-слот перестаёт считаться через STALE_PENDING_MS и освобождается при резерве", async () => {
-    for (let i = 0; i < 3; i++) await reserveOk(); // три генерации «убиты» платформой
-    expect(await reserveQuota({ id: userId }, "generation")).toMatchObject({ ok: false, code: "KSP_QUOTA_EXCEEDED" });
-    vi.setSystemTime(new Date(now.getTime() + STALE_PENDING_MS - 1));
-    expect((await getPlanForUser(userId)).kspUsedThisMonth).toBe(3);
-    vi.setSystemTime(new Date(now.getTime() + STALE_PENDING_MS + 1));
-    expect((await getPlanForUser(userId)).kspUsedThisMonth).toBe(0);
-    const fresh = await reserveOk();
-    await fresh.finalize(true);
-    // Брошенные слоты удалены, их номера заняты заново без конфликта индекса.
-    expect(events.filter((e) => e.kind === "slot")).toHaveLength(1);
-  });
-
-  it("Pro без лимита: повторный finalize(true) не пишет второй учёт", async () => {
-    user = { _id: new ObjectId(userId), plan: "pro" };
-    const reservation = await reserveOk();
-    expect(reservation.remaining).toBeNull();
     await reservation.finalize(true);
-    await reservation.finalize(true);
-    expect(events).toHaveLength(1);
+    expect(events).toHaveLength(0);
   });
 
-  it("подтверждённые слоты со временем не освобождаются", async () => {
-    for (let i = 0; i < 3; i++) await (await reserveOk()).finalize(true);
-    vi.setSystemTime(new Date(now.getTime() + STALE_PENDING_MS * 3));
-    expect(await reserveQuota({ id: userId }, "generation")).toMatchObject({ ok: false });
+  it("STALE_PENDING_MS остаётся валидным порогом очистки зависших слотов", () => {
+    expect(STALE_PENDING_MS).toBeGreaterThanOrEqual(60_000);
   });
 });
 

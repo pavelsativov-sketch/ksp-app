@@ -55,7 +55,7 @@ export function handoutQuota(userId: string) {
 export function quotaErrorResponse(error: unknown): NextResponse | null {
   if (error instanceof HandoutQuotaError) {
     return NextResponse.json(
-      { error: "Лимит AI-операций на этот месяц исчерпан. Подключите Pro или дождитесь следующего месяца.", code: "ASSIST_QUOTA_EXCEEDED" },
+      { error: "Достигнут временный лимит AI-операций. Попробуйте позже.", code: "ASSIST_QUOTA_EXCEEDED" },
       { status: 429 },
     );
   }

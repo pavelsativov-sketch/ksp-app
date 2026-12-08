@@ -63,14 +63,15 @@ type KtpResult = {
   docxBase64?: string;
 };
 
-export function KtpBuilder({ planId, topic, isPro, grade, subjectId, language }: {
+export function KtpBuilder({ planId, topic, isPro: _isPro, grade, subjectId, language }: {
   planId: string;
   topic: string;
-  isPro: boolean;
+  isPro?: boolean;
   grade: number;
   subjectId: string | null;
   language: "ru" | "kz";
 }) {
+  void _isPro;
   const copy = COPY[language] ?? COPY.ru;
   const [open, setOpen] = useState(false);
   const [topics, setTopics] = useState(topic);
@@ -165,13 +166,7 @@ export function KtpBuilder({ planId, topic, isPro, grade, subjectId, language }:
           {open ? copy.hide : copy.show}
         </Button>
       </div>
-      {open && !isPro && (
-        <p className="rounded-md border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
-          {copy.proNotice}{" "}
-          <a href="/pricing" className="font-medium underline">{copy.upgrade}</a>
-        </p>
-      )}
-      {open && isPro && <div id="ktp-builder" className="space-y-4">
+      {open && <div id="ktp-builder" className="space-y-4">
         <p className="text-sm text-muted-foreground">{copy.lead}</p>
         <div className="space-y-2">
           <Label htmlFor="ktp-topics">{copy.topicsLabel} ({topicLines.length}/{MAX_KTP_TOPICS})</Label>

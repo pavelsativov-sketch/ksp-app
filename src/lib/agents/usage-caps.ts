@@ -31,11 +31,7 @@ export async function checkTerminalDailyCap(userId: string): Promise<NextRespons
   const limit = TERMINAL_COMMANDS_PER_DAY[plan];
   const rl = await checkRateLimitAsync(`agent:terminal:day:${userId}`, limit, DAY_MS);
   if (rl.ok) return null;
-  return tooMany(
-    plan === "free"
-      ? `Дневной лимит команд терминала на бесплатном тарифе (${limit}) исчерпан. Подключите Pro или попробуйте завтра.`
-      : `Дневной лимит команд терминала (${limit}) исчерпан. Попробуйте завтра.`,
-  );
+  return tooMany(`Дневной лимит команд терминала (${limit}) исчерпан. Попробуйте завтра.`);
 }
 
 export class SandboxCreateLimitError extends Error {
