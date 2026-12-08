@@ -95,6 +95,7 @@ export function TextbooksManager({ subjects }: { subjects: SubjectRow[] }) {
   const [catalogLang, setCatalogLang] = useState<string>(ALL);
   const [catalogKind, setCatalogKind] = useState<"all" | "textbook" | "guide">("textbook");
   const [catalogSearch, setCatalogSearch] = useState("");
+  const [failedCovers, setFailedCovers] = useState<Record<string, true>>({});
   const [importingId, setImportingId] = useState<string | null>(null);
   const [syncingLive, setSyncingLive] = useState(false);
   const [catalogMessage, setCatalogMessage] = useState<{
@@ -512,13 +513,20 @@ export function TextbooksManager({ subjects }: { subjects: SubjectRow[] }) {
                     key={item.id}
                     className="flex gap-3 rounded-xl border border-border bg-white/90 p-3 shadow-xs"
                   >
-                    {item.coverUrl ? (
+                    {item.coverUrl && !failedCovers[item.id] ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={item.coverUrl}
                         alt={item.title}
                         className="h-24 w-18 shrink-0 rounded border border-border object-cover bg-muted"
                         loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedCovers((prev) =>
+                            prev[item.id] ? prev : { ...prev, [item.id]: true },
+                          )
+                        }
                       />
                     ) : (
                       <div className="flex h-24 w-18 shrink-0 items-center justify-center rounded border border-border bg-muted text-muted-foreground">

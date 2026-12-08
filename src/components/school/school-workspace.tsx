@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Bot, ChevronRight, Loader2, Maximize2, Minimize2, Play, Plus, Square, X,
   FolderOpen, Globe, LayoutGrid, ScrollText, TerminalSquare, FileCode, Archive, Undo2,
-  BarChart3, ClipboardList, UserRound, Users, Target, SquarePen,
+  BarChart3, ClipboardList, UserRound, Users, Target, SquarePen, Lock,
 } from "lucide-react";
 import { AgentComposer } from "@/components/agents/agent-composer";
 import { clearActiveAgentTask, fetchTasksShared, setActiveAgentTask, useActiveAgentTask } from "@/components/agents/agent-dock";
@@ -529,6 +529,17 @@ export function SchoolWorkspace({
                 {stopping ? <Loader2 className="size-4 animate-spin" /> : <Square className="size-4" />} <span className="hidden 2xl:inline">{isKk ? "Тоқтату" : "Остановить задачу"}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                void fetch("/api/os/2fa/lock", { method: "POST" }).finally(() => router.refresh());
+              }}
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              title={isKk ? "ОЖ бұғаттау (2FA)" : "Заблокировать ОС (2FA)"}
+              aria-label={isKk ? "ОЖ бұғаттау" : "Заблокировать ОС"}
+            >
+              <Lock className="size-4" />
+            </button>
             <button type="button" onClick={() => setFullscreen((v) => !v)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={fullscreen ? (isKk ? "Кішірейту" : "Свернуть ОС") : (isKk ? "Толық экран" : "Развернуть ОС")}>
               {fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             </button>

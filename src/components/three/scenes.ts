@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
-export type SceneName = "robot" | "desk";
+export type SceneName = "robot" | "desk" | "books" | "chart" | "shield" | "campus";
 
 export interface Pointer {
   x: number;
@@ -301,6 +301,268 @@ function buildDesk(aspect: number): Built {
   };
 }
 
+/** 3D-стопка учебников и парящий кристалл знаний: для библиотеки, RAG-учебников и комплектов. */
+function buildBooks(aspect: number): Built {
+  const root = new THREE.Group();
+  const group = new THREE.Group();
+  root.add(group);
+
+  const colors = ["#7c4dff", "#38bdf8", "#a78bfa", "#34d399"];
+  const books: THREE.Mesh[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const cover = glossy(colors[i]!, 0.24);
+    const book = new THREE.Mesh(new RoundedBoxGeometry(2.1 - i * 0.14, 0.34, 1.5 - i * 0.08, 4, 0.07), cover);
+    book.position.set(0, -0.7 + i * 0.38, 0);
+    book.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.16;
+    group.add(book);
+    books.push(book);
+  }
+
+  const crystal = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.42, 0),
+    glowing("#6ff2ff", 1.8),
+  );
+  crystal.position.set(0, 1.25, 0);
+  group.add(crystal);
+
+  const halo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.75, 0.035, 16, 48),
+    glowing("#c4b5fd", 1.4),
+  );
+  halo.position.set(0, 1.25, 0);
+  halo.rotation.x = Math.PI / 2.6;
+  group.add(halo);
+
+  const shadow = softShadow(3.6, 0.24);
+  shadow.position.y = -1.1;
+  root.add(shadow);
+
+  const camera = new THREE.PerspectiveCamera(34, aspect, 0.1, 40);
+  camera.position.set(0, 0.9, 6.2);
+  camera.lookAt(0, 0.2, 0);
+
+  let lookX = 0;
+  let lookY = 0;
+  return {
+    root,
+    camera,
+    update(t, pointer) {
+      lookX += (pointer.x - lookX) * 0.08;
+      lookY += (pointer.y - lookY) * 0.08;
+      group.rotation.y = Math.sin(t * 0.5) * 0.22 + lookX * 0.55;
+      group.rotation.x = -lookY * 0.25;
+      books.forEach((b, i) => {
+        b.position.y = -0.7 + i * 0.38 + Math.sin(t * 1.4 + i * 0.6) * 0.04;
+      });
+      crystal.position.y = 1.25 + Math.sin(t * 2.0) * 0.12;
+      crystal.rotation.y = t * 1.1;
+      crystal.rotation.x = Math.sin(t * 0.8) * 0.25;
+      halo.rotation.z = t * 0.9;
+    },
+  };
+}
+
+/** 3D-диаграмма роста: для аналитики успеваемости, журнала и школьных отчётов. */
+function buildChart(aspect: number): Built {
+  const root = new THREE.Group();
+  const group = new THREE.Group();
+  root.add(group);
+
+  const base = new THREE.Mesh(new RoundedBoxGeometry(3.2, 0.18, 1.4, 4, 0.06), glossy("#ede9fe", 0.28));
+  base.position.y = -1.0;
+  group.add(base);
+
+  const barSpecs = [
+    { x: -1.05, h: 0.95, color: "#a78bfa" },
+    { x: -0.35, h: 1.45, color: "#7c4dff" },
+    { x: 0.35, h: 1.9, color: "#38bdf8" },
+    { x: 1.05, h: 2.35, color: "#34d399" },
+  ];
+  const bars: { mesh: THREE.Mesh; baseH: number }[] = [];
+  for (const spec of barSpecs) {
+    const mesh = new THREE.Mesh(
+      new RoundedBoxGeometry(0.46, spec.h, 0.46, 4, 0.08),
+      glossy(spec.color, 0.2),
+    );
+    mesh.position.set(spec.x, -0.91 + spec.h / 2, 0);
+    group.add(mesh);
+    bars.push({ mesh, baseH: spec.h });
+  }
+
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 32, 24), glowing("#6ff2ff", 2.0));
+  orb.position.set(1.05, 1.85, 0);
+  group.add(orb);
+
+  const shadow = softShadow(4.2, 0.22);
+  shadow.position.y = -1.25;
+  root.add(shadow);
+
+  const camera = new THREE.PerspectiveCamera(34, aspect, 0.1, 40);
+  camera.position.set(0.2, 1.1, 6.4);
+  camera.lookAt(0, 0.2, 0);
+
+  let lookX = 0;
+  let lookY = 0;
+  return {
+    root,
+    camera,
+    update(t, pointer) {
+      lookX += (pointer.x - lookX) * 0.08;
+      lookY += (pointer.y - lookY) * 0.08;
+      group.rotation.y = Math.sin(t * 0.45) * 0.2 + lookX * 0.5;
+      group.rotation.x = -lookY * 0.22;
+      bars.forEach(({ mesh, baseH }, i) => {
+        const pulse = 1 + Math.sin(t * 1.6 + i * 0.7) * 0.06;
+        mesh.scale.y = pulse;
+        mesh.position.y = -0.91 + (baseH * pulse) / 2;
+      });
+      orb.position.y = 1.85 + Math.sin(t * 2.2) * 0.14;
+    },
+  };
+}
+
+/** 3D-щит безопасности с орбитальными кольцами: для ОС, 2FA, профиля и админки. */
+function buildShield(aspect: number): Built {
+  const root = new THREE.Group();
+  const group = new THREE.Group();
+  root.add(group);
+
+  const core = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.92, 0),
+    glossy(VIOLET, 0.18),
+  );
+  group.add(core);
+
+  const innerGlow = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.48, 0),
+    glowing("#6ff2ff", 2.2),
+  );
+  group.add(innerGlow);
+
+  const ringA = new THREE.Mesh(
+    new THREE.TorusGeometry(1.38, 0.05, 16, 64),
+    glowing("#a78bfa", 1.5),
+  );
+  ringA.rotation.x = Math.PI / 3;
+  group.add(ringA);
+
+  const ringB = new THREE.Mesh(
+    new THREE.TorusGeometry(1.62, 0.035, 16, 64),
+    glowing("#38bdf8", 1.4),
+  );
+  ringB.rotation.y = Math.PI / 3;
+  ringB.rotation.x = -Math.PI / 4;
+  group.add(ringB);
+
+  const shadow = softShadow(3.6, 0.22);
+  shadow.position.y = -1.65;
+  root.add(shadow);
+
+  const camera = new THREE.PerspectiveCamera(34, aspect, 0.1, 40);
+  camera.position.set(0, 0.35, 6.2);
+  camera.lookAt(0, 0, 0);
+
+  let lookX = 0;
+  let lookY = 0;
+  return {
+    root,
+    camera,
+    update(t, pointer) {
+      lookX += (pointer.x - lookX) * 0.08;
+      lookY += (pointer.y - lookY) * 0.08;
+      group.position.y = Math.sin(t * 1.4) * 0.1;
+      group.rotation.y = lookX * 0.6;
+      group.rotation.x = -lookY * 0.3;
+      core.rotation.y = t * 0.5;
+      core.rotation.z = Math.sin(t * 0.6) * 0.18;
+      innerGlow.rotation.y = -t * 1.2;
+      ringA.rotation.z = t * 0.85;
+      ringB.rotation.z = -t * 0.65;
+    },
+  };
+}
+
+/** 3D-модульный школьный хаб: для разделов управления школой, классов, ВШК и согласований. */
+function buildCampus(aspect: number): Built {
+  const root = new THREE.Group();
+  const group = new THREE.Group();
+  root.add(group);
+
+  const platform = new THREE.Mesh(
+    new RoundedBoxGeometry(3.2, 0.2, 2.4, 4, 0.07),
+    glossy("#f5f3ff", 0.26),
+  );
+  platform.position.y = -0.9;
+  group.add(platform);
+
+  const center = new THREE.Mesh(
+    new RoundedBoxGeometry(1.05, 1.45, 1.05, 4, 0.1),
+    glossy(VIOLET, 0.22),
+  );
+  center.position.set(0, -0.08, 0);
+  group.add(center);
+
+  const leftWing = new THREE.Mesh(
+    new RoundedBoxGeometry(0.82, 0.95, 0.85, 4, 0.09),
+    glossy("#38bdf8", 0.24),
+  );
+  leftWing.position.set(-0.98, -0.32, 0.15);
+  group.add(leftWing);
+
+  const rightWing = new THREE.Mesh(
+    new RoundedBoxGeometry(0.82, 1.12, 0.85, 4, 0.09),
+    glossy("#34d399", 0.24),
+  );
+  rightWing.position.set(0.98, -0.24, -0.1);
+  group.add(rightWing);
+
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 20), glowing("#6ff2ff", 2.0));
+  beacon.position.set(0, 1.02, 0);
+  group.add(beacon);
+
+  const shadow = softShadow(4.2, 0.22);
+  shadow.position.y = -1.18;
+  root.add(shadow);
+
+  const camera = new THREE.PerspectiveCamera(34, aspect, 0.1, 40);
+  camera.position.set(0.4, 1.35, 6.5);
+  camera.lookAt(0, -0.05, 0);
+
+  let lookX = 0;
+  let lookY = 0;
+  return {
+    root,
+    camera,
+    update(t, pointer) {
+      lookX += (pointer.x - lookX) * 0.08;
+      lookY += (pointer.y - lookY) * 0.08;
+      group.rotation.y = Math.sin(t * 0.4) * 0.24 + lookX * 0.55;
+      group.rotation.x = -lookY * 0.22;
+      beacon.position.y = 1.02 + Math.sin(t * 2.1) * 0.12;
+      leftWing.position.y = -0.32 + Math.sin(t * 1.4 + 0.8) * 0.04;
+      rightWing.position.y = -0.24 + Math.sin(t * 1.4 + 2.0) * 0.04;
+    },
+  };
+}
+
+function buildSceneByName(name: SceneName, aspect: number): Built {
+  switch (name) {
+    case "robot":
+      return buildRobot(aspect);
+    case "books":
+      return buildBooks(aspect);
+    case "chart":
+      return buildChart(aspect);
+    case "shield":
+      return buildShield(aspect);
+    case "campus":
+      return buildCampus(aspect);
+    case "desk":
+    default:
+      return buildDesk(aspect);
+  }
+}
+
 function freeObject(root: THREE.Object3D): void {
   root.traverse((node) => {
     const mesh = node as THREE.Mesh;
@@ -333,7 +595,7 @@ export function mountScene(canvas: HTMLCanvasElement, name: SceneName): SceneHan
   rim.position.set(-4, 1, 3);
   scene.add(rim);
 
-  const built = name === "robot" ? buildRobot(1) : buildDesk(1);
+  const built = buildSceneByName(name, 1);
   scene.add(built.root);
 
   return {

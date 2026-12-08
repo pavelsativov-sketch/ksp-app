@@ -7,7 +7,7 @@ import { ArrowLeft, ClipboardPaste, FileUp, Loader2, Plus, Sparkles, Trash2 } fr
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useFormDraft } from "@/lib/use-form-draft";
 import { parseKtpRows, type ParsedKtpRow } from "@/lib/ktp-import";
 import { extractRowsFromOfficeFile, parseKtpFromRows } from "@/lib/office-table-import";
@@ -274,9 +274,9 @@ export default function NewLongTermPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="editorial-display text-3xl">
+          <h1 className="editorial-display text-3xl font-bold tracking-tight">
             {isKk ? "Жаңа ҰМЖ / КТЖ" : "Новый ДСП / КТП"}
-          </CardTitle>
+          </h1>
           <CardDescription>
             {isKk
               ? "Оқу жылына немесе тоқсанға арналған тақырыптық жоспар (Excel-ден көшіріп қоюға не МЖМБС-тан толтыруға болады)"
@@ -406,6 +406,8 @@ export default function NewLongTermPage() {
                       variant="ghost"
                       size="icon"
                       onClick={() => removeSection(sIdx)}
+                      aria-label={isKk ? "Бөлімді өшіру" : "Удалить раздел"}
+                      title={isKk ? "Бөлімді өшіру" : "Удалить раздел"}
                     >
                       <Trash2 />
                     </Button>
@@ -433,6 +435,8 @@ export default function NewLongTermPage() {
                           variant="ghost"
                           size="icon"
                           onClick={() => removeTopic(sIdx, tIdx)}
+                          aria-label={isKk ? "Тақырыпты өшіру" : "Удалить тему"}
+                          title={isKk ? "Тақырыпты өшіру" : "Удалить тему"}
                         >
                           <Trash2 />
                         </Button>

@@ -9,9 +9,11 @@ import { COL, getDb, toObjectId } from '@/lib/mongo';
 // Роль не принимается из запроса произвольно: enum задаёт допустимые значения.
 const addMemberSchema = z.object({
   user_id: z.string().min(1).max(128),
-  role: z.enum(['deputy', 'teacher', 'admin']),
+  role: z.enum(['student', 'teacher', 'deputy', 'admin']),
   full_name: z.string().trim().min(1).max(200),
   subject: z.string().trim().max(200).optional(),
+  class_name: z.string().trim().max(40).optional(),
+  student_key: z.string().trim().max(120).optional(),
   granted_permissions: z.array(z.enum(SCHOOL_PERMISSIONS)).max(SCHOOL_PERMISSIONS.length).optional(),
 }).superRefine((value, context) => {
   if (value.role !== 'admin' && value.granted_permissions?.length) {
@@ -23,8 +25,10 @@ const addMemberSchema = z.object({
 });
 const updateMemberSchema = z.object({
   user_id: z.string().min(1).max(128),
-  role: z.enum(['deputy', 'teacher', 'admin']),
+  role: z.enum(['student', 'teacher', 'deputy', 'admin']),
   granted_permissions: z.array(z.enum(SCHOOL_PERMISSIONS)).max(SCHOOL_PERMISSIONS.length).optional(),
+  class_name: z.string().trim().max(40).optional(),
+  student_key: z.string().trim().max(120).optional(),
 }).superRefine((value, context) => {
   if (value.role !== 'admin' && value.granted_permissions?.length) {
     context.addIssue({ code: 'custom', path: ['granted_permissions'], message: 'Only school admins may receive explicit permission grants' });
@@ -101,7 +105,14 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const { id } = await ctx.params;
     const parsed = updateMemberSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'Invalid data' }, { status: 400 });
-    await changeSchoolMemberRole(authResult.user.id, id, parsed.data.user_id, parsed.data.role, parsed.data.granted_permissions ?? []);
+    await changeSchoolMemberRole(
+      authResult.user.id,
+      id,
+      parsed.data.user_id,
+      parsed.data.role,
+      parsed.data.granted_permissions ?? [],
+      { class_name: parsed.data.class_name, student_key: parsed.data.student_key },
+    );
     return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Request failed';

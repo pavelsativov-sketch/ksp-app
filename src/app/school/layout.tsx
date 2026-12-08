@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { isStudentOnlyUser } from "@/lib/school-permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,10 @@ export default async function SchoolLayout({ children }: { children: React.React
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login?next=/school");
+  }
+  // Строгая изоляция роли «Ученик»: все разделы /school/* закрыты для учеников.
+  if (await isStudentOnlyUser(user.id)) {
+    redirect("/analytics");
   }
 
   // Шапка и меню общие с кабинетом (AppShell).

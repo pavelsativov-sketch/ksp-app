@@ -103,6 +103,7 @@ export function SorSochGenerator({ locale = "ru" }: { locale?: "ru" | "kk" }) {
   const [loadingGoso, setLoadingGoso] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingHtml, setDownloadingHtml] = useState<1 | 2 | null>(null);
   const [issuingOnline, setIssuingOnline] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [work, setWork] = useState<SorSochWork | null>(null);
@@ -242,6 +243,47 @@ export function SorSochGenerator({ locale = "ru" }: { locale?: "ru" | "kk" }) {
       setError(e instanceof Error ? e.message : "Не удалось выдать СОР/СОЧ онлайн");
     } finally {
       setIssuingOnline(false);
+    }
+  }
+
+  async function handleDownloadHtml(variant: 1 | 2) {
+    if (!work || downloadingHtml !== null) return;
+    setDownloadingHtml(variant);
+    setError(null);
+    try {
+      const res = await fetch("/api/offline/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "sor_soch",
+          variant,
+          work,
+          ...(currentWorkId ? { workId: currentWorkId } : {}),
+          ...(onlineMeta
+            ? {
+                assignmentId: variant === 1 ? onlineMeta.v1Id : onlineMeta.v2Id,
+                assignmentCode: variant === 1 ? onlineMeta.v1Code : onlineMeta.v2Code,
+              }
+            : {}),
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error || "Не удалось скачать офлайн HTML");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${work.workType} - ${work.subject} - В${variant} (офлайн).html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось скачать офлайн HTML");
+    } finally {
+      setDownloadingHtml(null);
     }
   }
 
@@ -505,6 +547,28 @@ export function SorSochGenerator({ locale = "ru" }: { locale?: "ru" | "kk" }) {
               >
                 {issuingOnline ? <Loader2 className="size-3.5 animate-spin" /> : <QrCode className="size-3.5" />}
                 {locale === "kk" ? "Онлайн кодпен беру (1 және 2 нұсқа)" : "Провести онлайн по коду"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleDownloadHtml(1)}
+                disabled={downloadingHtml !== null}
+                className="gap-1.5 text-xs"
+              >
+                {downloadingHtml === 1 ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                {locale === "kk" ? "Офлайн HTML (1-нұсқа)" : "Офлайн HTML (В1)"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleDownloadHtml(2)}
+                disabled={downloadingHtml !== null}
+                className="gap-1.5 text-xs"
+              >
+                {downloadingHtml === 2 ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                {locale === "kk" ? "Офлайн HTML (2-нұсқа)" : "Офлайн HTML (В2)"}
               </Button>
               <Button
                 type="button"

@@ -1,5 +1,6 @@
 import { browserTools } from './browser';
 import { fileSystemTools } from './file-system';
+import { performanceTools } from './performance';
 import { productTools } from './product';
 
 export interface ToolCtx {
@@ -17,6 +18,7 @@ export const tools = {
   ...browserTools,
   ...fileSystemTools,
   ...productTools,
+  ...performanceTools,
 };
 
 export type ToolName = keyof typeof tools;

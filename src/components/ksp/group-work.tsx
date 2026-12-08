@@ -189,7 +189,7 @@ export function GroupWorkButton({ planId, topic, subject, grade, language, learn
         <div className={`absolute ${side} z-50 mt-2 w-80 space-y-3 rounded-lg border border-border bg-surface p-4 shadow-lg`}>
           <p className="text-xs text-muted-foreground">Ситуация, пять заданий, схема и ценность урока — на каждую {mode === "pair" ? "пару" : "группу"} своя карточка.</p>
           {saved && (
-            <button type="button" onClick={() => { setWork(saved); setOpen(false); }} className="w-full rounded-md border border-violet-200 bg-violet-50/60 p-2 text-left text-sm hover:bg-violet-50">
+            <button type="button" onClick={() => { setWork(saved); setOpen(false); }} className="w-full rounded-lg border border-primary/30 bg-primary-soft p-2.5 text-left text-sm font-medium text-primary hover:bg-primary-soft-hover">
               Открыть прошлые карточки
             </button>
           )}

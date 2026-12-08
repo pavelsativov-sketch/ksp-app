@@ -13,6 +13,8 @@ import { GOSO_SUBJECT_KZ, resolveRussianSubjectName } from "@/lib/goso/kazakh";
 export interface ImportedStudentRow {
   fullName: string;
   className: string;
+  gender?: "M" | "F";
+  subgroup?: string;
 }
 
 export interface ImportedKtpResult {
@@ -415,10 +417,30 @@ function looksLikePersonName(text: string): boolean {
   return /[\p{L}]{2,}/u.test(cleaned);
 }
 
+function parseImportedGender(raw: string | undefined): "M" | "F" | undefined {
+  if (!raw) return undefined;
+  const val = raw.toLocaleLowerCase("ru-RU").trim();
+  if (!val) return undefined;
+  if (/^(м|муж|муж\.|мужской|мальчик|мальчики|ұл|ер|m|male|boy)$/iu.test(val)) return "M";
+  if (/^(ж|жен|жен\.|женский|девочка|девочки|қыз|әйел|f|female|girl)$/iu.test(val)) return "F";
+  return undefined;
+}
+
+function parseImportedSubgroup(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const val = raw.trim().replace(/\s+/g, " ");
+  if (!val) return undefined;
+  if (/^(1|i|1\s*(?:подгр|п\/?гр|топ|гр)\.?|подгруппа\s*1|1[\s-]*подгруппа)$/iu.test(val)) return "1";
+  if (/^(2|ii|2\s*(?:подгр|п\/?гр|топ|гр)\.?|подгруппа\s*2|2[\s-]*подгруппа)$/iu.test(val)) return "2";
+  if (/^(мальчики|ұлдар|boys)$/iu.test(val)) return "boys";
+  if (/^(девочки|қыздар|girls)$/iu.test(val)) return "girls";
+  return val.slice(0, 24);
+}
+
 /**
- * Извлекает список учеников (ФИО + класс) из таблицы Excel, Word или CSV.
+ * Извлекает список учеников (ФИО + класс + опционально пол и подгруппа) из таблицы Excel, Word или CSV.
  * Поддерживает как единый столбец «ФИО», так и раздельные столбцы «Фамилия | Имя | Отчество»
- * и опциональный столбец «Класс / Сынып».
+ * и опциональные столбцы «Класс / Сынып», «Пол / Жынысы», «Подгруппа / Топ».
  */
 export function parseStudentsFromRows(
   rows: string[][],
@@ -442,6 +464,8 @@ export function parseStudentsFromRows(
   let colFirstName = -1;
   let colMiddleName = -1;
   let colClass = -1;
+  let colGender = -1;
+  let colSubgroup = -1;
 
   for (let i = 0; i < Math.min(rows.length, 12); i++) {
     const r = rows[i]!;
@@ -450,6 +474,8 @@ export function parseStudentsFromRows(
     let first = -1;
     let mid = -1;
     let cls = -1;
+    let gender = -1;
+    let subgroup = -1;
 
     r.forEach((cell, idx) => {
       const c = cell.toLocaleLowerCase("ru-RU").replace(/\s+/g, " ").trim();
@@ -464,6 +490,10 @@ export function parseStudentsFromRows(
         mid = idx;
       } else if (cls < 0 && /^(класс|сынып|сыныбы|литер|параллель|class)$/i.test(c)) {
         cls = idx;
+      } else if (gender < 0 && /^(пол|жынысы|жыныс|gender|sex)$/i.test(c)) {
+        gender = idx;
+      } else if (subgroup < 0 && /^(подгруппа|подгр\.?|п\/гр\.?|топ|кіші\s*топ|группа|subgroup|group)$/i.test(c)) {
+        subgroup = idx;
       }
     });
 
@@ -474,6 +504,8 @@ export function parseStudentsFromRows(
       colFirstName = first;
       colMiddleName = mid;
       colClass = cls;
+      colGender = gender;
+      colSubgroup = subgroup;
       break;
     }
   }
@@ -481,7 +513,7 @@ export function parseStudentsFromRows(
   const out: ImportedStudentRow[] = [];
   const seen = new Set<string>();
 
-  const pushStudent = (rawName: string, rawClass?: string) => {
+  const pushStudent = (rawName: string, rawClass?: string, rawGender?: string, rawSubgroup?: string) => {
     const cleanName = rawName
       .replace(/^\d+\s*[.)-]\s*/, "")
       .replace(/\s+/g, " ")
@@ -492,23 +524,32 @@ export function parseStudentsFromRows(
     const key = `${cls.toLowerCase()}::${cleanName.toLowerCase()}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ fullName: cleanName.slice(0, 100), className: cls });
+    const gender = parseImportedGender(rawGender);
+    const subgroup = parseImportedSubgroup(rawSubgroup);
+    out.push({
+      fullName: cleanName.slice(0, 100),
+      className: cls,
+      ...(gender ? { gender } : {}),
+      ...(subgroup ? { subgroup } : {}),
+    });
   };
 
   if (headerIdx >= 0) {
     for (let i = headerIdx + 1; i < rows.length; i++) {
       const r = rows[i]!;
       const rowClass = colClass >= 0 ? r[colClass] : undefined;
+      const rowGender = colGender >= 0 ? r[colGender] : undefined;
+      const rowSubgroup = colSubgroup >= 0 ? r[colSubgroup] : undefined;
       if (colFullName >= 0) {
         const name = r[colFullName] ?? "";
-        if (name.trim()) pushStudent(name, rowClass);
+        if (name.trim()) pushStudent(name, rowClass, rowGender, rowSubgroup);
       } else if (colLastName >= 0 && colFirstName >= 0) {
         const parts = [
           r[colLastName]?.trim() ?? "",
           r[colFirstName]?.trim() ?? "",
           colMiddleName >= 0 ? (r[colMiddleName]?.trim() ?? "") : "",
         ].filter(Boolean);
-        if (parts.length >= 2) pushStudent(parts.join(" "), rowClass);
+        if (parts.length >= 2) pushStudent(parts.join(" "), rowClass, rowGender, rowSubgroup);
       }
     }
     return out.slice(0, 400);
@@ -533,9 +574,25 @@ export function parseStudentsFromRows(
       work.splice(clsIdx, 1);
     }
 
+    // Проверим, нет ли отдельной ячейки пола (М/Ж/ұл/қыз)
+    let rowGender: string | undefined;
+    const genderIdx = work.findIndex((c, idx) => idx > 0 && parseImportedGender(c) !== undefined);
+    if (genderIdx > 0) {
+      rowGender = work[genderIdx];
+      work.splice(genderIdx, 1);
+    }
+
+    // Проверим, нет ли отдельной ячейки подгруппы (1 подгруппа / 2 подгруппа / 1 п/гр)
+    let rowSubgroup: string | undefined;
+    const sgIdx = work.findIndex((c, idx) => idx > 0 && /^(1|2)\s*(?:подгр|п\/?гр|топ)|подгруппа\s*[12]/iu.test(c));
+    if (sgIdx > 0) {
+      rowSubgroup = work[sgIdx];
+      work.splice(sgIdx, 1);
+    }
+
     const candidate = work[0] ?? "";
     if (candidate.split(/\s+/).length >= 2 && looksLikePersonName(candidate)) {
-      pushStudent(candidate, rowCls);
+      pushStudent(candidate, rowCls, rowGender, rowSubgroup);
     } else if (
       work.length >= 2 &&
       /^[\p{L}-]{2,}$/u.test(work[0]!) &&
@@ -545,7 +602,7 @@ export function parseStudentsFromRows(
         .filter((part): part is string => Boolean(part && /^[\p{L}-]{2,}$/u.test(part)))
         .join(" ");
       if (joined.split(/\s+/).length >= 2) {
-        pushStudent(joined, rowCls);
+        pushStudent(joined, rowCls, rowGender, rowSubgroup);
       }
     }
   }

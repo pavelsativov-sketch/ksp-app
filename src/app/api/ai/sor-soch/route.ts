@@ -4,6 +4,7 @@ import { withApiAuth, parseJsonBody } from "@/lib/api-handler";
 import { COL, getDb } from "@/lib/mongo";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
 import { generateSorSochWork, type SorSochWork } from "@/lib/ai/sor-soch-generator";
+import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,6 +71,18 @@ export const POST = withApiAuth(
   async ({ req, user }) => {
     const parsed = await parseJsonBody(req, createSchema);
     if (parsed.error) return parsed.error;
+
+    const guard = await guardAiRequest({
+      userId: user.id,
+      text: [
+        parsed.data.subject,
+        parsed.data.sectionOrTopic,
+        ...parsed.data.learningObjectives,
+      ].filter(Boolean).join("\n"),
+      endpoint: "/api/ai/sor-soch",
+      lang: parsed.data.language === "kz" ? "kk" : "ru",
+    });
+    if (!guard.allowed) return guardErrorResponse(guard);
 
     const quota = await reserveQuotaOrResponse(user, "assist");
     if (!quota.ok) return quota.response;

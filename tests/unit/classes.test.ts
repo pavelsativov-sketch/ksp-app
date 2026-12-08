@@ -117,7 +117,7 @@ function cursor(items: FakeDoc[]): FakeCursor {
   };
 }
 
-import { classBelongsTo, createClass, currentSchoolYear, deleteClass, listCurrentClasses, renameClass } from "@/lib/classes";
+import { classBelongsTo, createClass, currentSchoolYear, deleteClass, listCurrentClasses, renameClass, updateClass } from "@/lib/classes";
 
 const OWNER = "a".repeat(24);
 const OTHER = "b".repeat(24);
@@ -227,5 +227,84 @@ describe("переименование и удаление", () => {
     if (!created.ok) throw new Error("setup");
     const res = await deleteClass(OWNER, created.class.id);
     expect(res.ok).toBe(false);
+  });
+});
+
+describe("состав класса: ученики, мальчики/девочки и подгруппы", () => {
+  it("вычисляет общее число учеников из мальчиков и девочек и создаёт подгруппы", async () => {
+    const res = await createClass(OWNER, {
+      name: "7А",
+      grade: 7,
+      boysCount: 14,
+      girlsCount: 12,
+      subgroupMode: "numbered",
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.class.studentsCount).toBe(26);
+      expect(res.class.boysCount).toBe(14);
+      expect(res.class.girlsCount).toBe(12);
+      expect(res.class.subgroupMode).toBe("numbered");
+      expect(res.class.subgroups).toEqual([
+        { id: "1", name: "1 подгруппа", count: 13 },
+        { id: "2", name: "2 подгруппа", count: 13 },
+      ]);
+    }
+  });
+
+  it("поддерживает деление на подгруппы «Мальчики / Девочки»", async () => {
+    const res = await createClass(OWNER, {
+      name: "8Б",
+      grade: 8,
+      studentsCount: 25,
+      boysCount: 13,
+      girlsCount: 12,
+      subgroupMode: "gender",
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.class.subgroups).toEqual([
+        { id: "boys", name: "Мальчики", count: 13 },
+        { id: "girls", name: "Девочки", count: 12 },
+      ]);
+    }
+  });
+
+  it("отклоняет сумму мальчиков и девочек, превышающую общее число учеников", async () => {
+    const res = await createClass(OWNER, {
+      name: "6А",
+      grade: 6,
+      studentsCount: 20,
+      boysCount: 12,
+      girlsCount: 10,
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/превышать/i);
+  });
+
+  it("обновляет состав и подгруппы своего класса, но запрещает чужой", async () => {
+    const created = await createClass(OWNER, { name: "5В", grade: 5 });
+    if (!created.ok) throw new Error("setup");
+
+    const updated = await updateClass(OWNER, created.class.id, {
+      name: "5В",
+      grade: 5,
+      studentsCount: 24,
+      boysCount: 11,
+      girlsCount: 13,
+      subgroupMode: "numbered",
+    });
+    expect(updated.ok).toBe(true);
+    if (updated.ok) {
+      expect(updated.class.studentsCount).toBe(24);
+      expect(updated.class.subgroups).toHaveLength(2);
+    }
+
+    const forbidden = await updateClass(OTHER, created.class.id, {
+      name: "5В",
+      grade: 5,
+      studentsCount: 30,
+    });
+    expect(forbidden.ok).toBe(false);
   });
 });

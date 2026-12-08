@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Check, RotateCcw, XOctagon } from "lucide-react";
+import { Copy, Check, FileDown, RotateCcw, XOctagon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
 import { ShareQrActions } from "@/components/share/share-toolbar";
@@ -70,6 +70,11 @@ export function AssignmentActions({
         }}
       >
         {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {a.linkBtn}
+      </Button>
+      <Button asChild variant="outline" size="sm">
+        <a href={`/api/offline/export?assignmentId=${id}`} download>
+          <FileDown className="size-3.5" /> {locale === "kk" ? "Офлайн (.html)" : "Скачать офлайн (.html)"}
+        </a>
       </Button>
       <Button variant="outline" size="sm" disabled={pending !== null} onClick={() => void act("repeat")}>
         <RotateCcw className="size-3.5" /> {pending === "repeat" ? a.repeating : a.repeatBtn}

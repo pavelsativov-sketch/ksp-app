@@ -84,6 +84,9 @@ export function NotificationCenter({
             <span className={`mt-1.5 size-2 shrink-0 rounded-full ${item.read_at ? "bg-muted-foreground/30" : "bg-primary"}`} aria-hidden="true" />
             <span className="min-w-0 flex-1">
               <span className="block break-words font-semibold">{copy.kinds[item.kind]}</span>
+              {item.params && copy.details?.[item.kind] && (
+                <span className="mt-1 block break-words text-sm">{copy.details[item.kind]!(item.params)}</span>
+              )}
               <span className="mt-1 block text-xs text-muted-foreground">
                 {copy.createdAt}: <TimeAgo iso={item.created_at} locale={locale} />
               </span>

@@ -1,6 +1,7 @@
 import PptxGenJS from "pptxgenjs";
 import JSZip from "jszip";
 import { DECK_PALETTES, descriptorPoints, parseBranch, splitThesis, type DeckPalette, type DeckSlide, type DeckTheme } from "@/lib/materials/deck-types";
+import { formatMathPlain } from "@/lib/math/render-math";
 import { addSlideNumber, addWatermark, WATERMARK_TEXT } from "./pptx-footer";
 
 /** Презентация из конструктора: макеты, цвета темы, переходы и появление элементов. */
@@ -379,7 +380,17 @@ export async function buildDeckPptx(
   const p = DECK_PALETTES[deck.theme];
   pres.defineSlideMaster({ title: MASTER, background: { color: "ffffff" }, objects: networkObjects(p.net) });
 
-  deck.slides.forEach((slide, index) => {
+  deck.slides.forEach((rawSlide, index) => {
+    const slide: DeckSlide = {
+      ...rawSlide,
+      title: formatMathPlain(rawSlide.title),
+      lead: formatMathPlain(rawSlide.lead),
+      steps: rawSlide.steps.map(formatMathPlain),
+      points: rawSlide.points.map(formatMathPlain),
+      takeaway: formatMathPlain(rawSlide.takeaway),
+      options: rawSlide.options.map(formatMathPlain),
+      notes: formatMathPlain(rawSlide.notes),
+    };
     const s = pres.addSlide({ masterName: MASTER });
     LAYOUTS[slide.kind]({ pres, s, p, slide, image: options.images?.get(slide.id) });
     if (slide.notes) s.addNotes(slide.notes);

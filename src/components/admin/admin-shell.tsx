@@ -37,6 +37,7 @@ import {
   RevokeCodeButton,
 } from "@/components/admin/code-controls";
 import { FeedbackInbox, type AdminFeedbackRow } from "@/components/admin/feedback-inbox";
+import { EmergencySecurityPanel } from "@/components/admin/emergency-panel";
 import { MailDiagnosticsCard } from "@/components/admin/mail-diagnostics-card";
 import { HiddenPlansList, ModerationQueue } from "@/components/admin/moderation-controls";
 import {
@@ -80,6 +81,10 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   password_reset_link: "Ссылка сброса пароля",
   hide_plan: "Скрытие урока",
   unhide_plan: "Возврат урока",
+  revoke_sessions: "Сброс сессий",
+  revoke_api_keys: "Отзыв API-ключей",
+  revoke_student_links: "Закрытие ссылок учеников",
+  emergency_switch: "Аварийный рубильник",
 };
 
 function fmtNum(value: number): string {
@@ -1437,6 +1442,8 @@ export function AdminShell({
           {/* ==================== 7. АУДИТ И ТРАФИК ==================== */}
           {tab === "audit" && (
             <section className="space-y-6">
+              <EmergencySecurityPanel />
+
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-5">
                 <div>
                   <h2 className="text-xl font-bold">Журнал действий администраторов и посещаемость</h2>

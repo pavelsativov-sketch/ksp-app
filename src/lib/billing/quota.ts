@@ -43,19 +43,24 @@ export async function getPlanForUser(userId: string): Promise<UserPlanUsage> {
   const now = new Date();
   const { start, end } = utcMonthWindow(now);
   const monthFilter = { user_id: userId, createdAt: { $gte: start, $lt: end } };
-  const user = await db.collection<UserBillingFields>(COL.users).findOne({ _id: id });
-  if (!user) throw new Error("Billing user not found");
-  // Учитываем только слоты квоты (kind: "slot"): история AI, телеметрия
-  // и фидбек пишутся в ту же коллекцию и не должны считаться расходом.
-  const events = await db.collection(COL.aiEvents).aggregate([
-    { $match: { ...monthFilter, kind: "slot", $nor: [stalePendingFilter(now)] } },
-    {
-      $group: {
-        _id: "$task",
-        count: { $sum: 1 },
+  const [user, events] = await Promise.all([
+    db.collection<UserBillingFields>(COL.users).findOne(
+      { _id: id },
+      { projection: { plan: 1, plan_expires_at: 1, bonus_ksp: 1 } },
+    ),
+    // Учитываем только слоты квоты (kind: "slot"): история AI, телеметрия
+    // и фидбек пишутся в ту же коллекцию и не должны считаться расходом.
+    db.collection(COL.aiEvents).aggregate([
+      { $match: { ...monthFilter, kind: "slot", $nor: [stalePendingFilter(now)] } },
+      {
+        $group: {
+          _id: "$task",
+          count: { $sum: 1 },
+        },
       },
-    },
-  ]).toArray();
+    ]).toArray(),
+  ]);
+  if (!user) throw new Error("Billing user not found");
   const usageMap = Object.fromEntries(events.map((e) => [e._id, e.count]));
   const used = usageMap["generation"] ?? 0;
   const assistUsed = usageMap["assist"] ?? 0;

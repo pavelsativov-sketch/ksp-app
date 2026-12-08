@@ -79,7 +79,7 @@ export function QuizMode({ stages, onClose }: QuizModeProps) {
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         className="flex w-full max-h-full max-w-none flex-col rounded-none border-0 bg-surface p-0 md:max-w-2xl md:rounded-2xl md:border md:border-border md:shadow-[0_2px_16px_rgba(28,26,23,0.16)]"
-        overlayClassName="bg-foreground/80 p-0 md:p-4"
+        overlayClassName="bg-black/65 backdrop-blur-xs p-0 md:p-4"
         aria-labelledby="quiz-mode-title"
       >
         {/* Header */}
@@ -203,16 +203,16 @@ function FinalScreen({
           <div
             key={i}
             className={
-              "p-2 rounded border flex items-start gap-2 " +
+              "flex items-start gap-2.5 rounded-xl border p-3 " +
               (r.isCorrect
-                ? "bg-emerald-50 border-emerald-200"
-                : "bg-warning-soft border-warning/40")
+                ? "border-success/40 bg-success-soft text-foreground"
+                : "border-warning/40 bg-warning-soft text-foreground")
             }
           >
-            <span className="text-xs text-muted-foreground w-6">{i + 1}.</span>
-            <div className="flex-1 min-w-0">
-              <p className="font-medium truncate">{r.question ? <MathText text={r.question} /> : "—"}</p>
-              <p className="text-xs text-muted-foreground">{r.stageTitle}</p>
+            <span className="w-6 shrink-0 text-xs font-semibold text-muted-foreground">{i + 1}.</span>
+            <div className="min-w-0 flex-1">
+              <p className="font-medium leading-snug">{r.question ? <MathText text={r.question} /> : "—"}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{r.stageTitle}</p>
             </div>
             <span className="tabular-nums text-sm shrink-0">
               {r.score}/{r.maxScore}

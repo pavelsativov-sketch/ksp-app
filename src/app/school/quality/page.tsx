@@ -46,7 +46,7 @@ export default async function QualityPage() {
         )}
       </header>
 
-      <ElectronicJournal initialState={journalState} locale={locale} />
+      <ElectronicJournal initialState={journalState} locale={locale} schoolId={schoolId} />
 
       {schoolId && (
         <section className="space-y-4">

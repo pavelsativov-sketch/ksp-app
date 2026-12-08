@@ -219,6 +219,18 @@ function formatAuditPayload(action: string, raw: unknown): string {
   if (action === "password_reset_link") {
     return `Email: ${String(p.email ?? "—")}`;
   }
+  if (action === "revoke_sessions") {
+    return `session_version → ${String(p.sessionVersion ?? "?")} · ${String(p.reason ?? "")}`;
+  }
+  if (action === "revoke_api_keys") {
+    return `Отозвано ключей: ${String(p.deletedCount ?? 0)} · ${String(p.reason ?? "")}`;
+  }
+  if (action === "revoke_student_links") {
+    return `Закрыто ссылок (${String(p.scope ?? "user")}): ${String(p.revokedCount ?? 0)} · ${String(p.reason ?? "")}`;
+  }
+  if (action === "emergency_switch") {
+    return `Причина: ${String(p.reason ?? "—")}`;
+  }
   if (action === "grant_pro" || action === "set_subscription") {
     const parts: string[] = [];
     if (p.email) parts.push(String(p.email));

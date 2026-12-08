@@ -96,6 +96,6 @@ export function ThreeStage({ scene, className }: { scene: SceneName; className?:
     };
   }, [scene]);
 
-  if (failed) return scene === "robot" ? <RobotFallback className={className} /> : null;
+  if (failed) return <RobotFallback className={className} />;
   return <canvas ref={canvasRef} className={className} aria-hidden="true" />;
 }

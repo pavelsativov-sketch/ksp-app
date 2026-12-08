@@ -9,6 +9,7 @@ import {
   ArrowUp,
   Check,
   Clock,
+  Download,
   Eye,
   EyeOff,
   Image as ImageIcon,
@@ -140,9 +141,10 @@ function SlideView({
           </div>
         </div>
       ) : (
-        <div className={s.grow} style={{ justifyContent: "center" }}>
-          <div className={s.sTitle} style={{ fontSize: "5.4cqw", maxWidth: "62%" }}><MathText text={slide.title} /></div>
-          <div className={s.sLead} style={{ color: hex(p.accent), fontWeight: 700, fontSize: "3cqw" }}><MathText text={slide.lead} /></div>
+        <div className={s.grow} style={{ justifyContent: "center", alignItems: "center", textAlign: "center", gap: "2cqw" }}>
+          <div style={{ width: "8cqw", height: "0.7cqw", borderRadius: "99px", background: hex(p.accent) }} />
+          <div className={s.sTitle} style={{ fontSize: "5.2cqw", maxWidth: "88%" }}><MathText text={slide.title} /></div>
+          {slide.lead && <div className={s.sLead} style={{ color: hex(p.accent), fontWeight: 700, fontSize: "2.7cqw", maxWidth: "80%" }}><MathText text={slide.lead} /></div>}
         </div>
       );
       break;
@@ -237,32 +239,32 @@ function SlideView({
     case "infographic": {
       const [main, accent] = splitThesis(slide.title);
       body = <>
-        <div className={`${s.sTitle} ${s.center}`} style={{ background: "#fff", border: `0.2cqw solid ${hex(p.net)}`, borderRadius: "3cqw", padding: "0.8cqw 2cqw" }}>{main}<span style={{ color: hex(p.accent) }}>{accent}</span></div>
-        {slide.lead && <div className={s.center} style={{ alignSelf: "center", padding: "0.6cqw 3cqw", fontSize: "2.6cqw", fontWeight: 800, color: hex(p.accent), border: `0.25cqw solid ${hex(p.accent)}`, borderRadius: "1.5cqw", background: "#fff" }}>{slide.lead}</div>}
+        <div className={`${s.sTitle} ${s.center}`} style={{ background: "#fff", border: `0.2cqw solid ${hex(p.net)}`, borderRadius: "2.2cqw", padding: "0.9cqw 2cqw" }}><MathText text={main} /><span style={{ color: hex(p.accent) }}><MathText text={accent} /></span></div>
+        {slide.lead && <div className={s.center} style={{ alignSelf: "center", padding: "0.6cqw 2.6cqw", fontSize: "2.3cqw", fontWeight: 800, color: hex(p.accent), border: `0.22cqw solid ${hex(p.accent)}`, borderRadius: "1.4cqw", background: "#fff" }}><MathText text={slide.lead} /></div>}
         <div className={s.row} style={{ flex: 1, alignItems: "stretch" }}>{slide.points.slice(0, 5).map(parseBranch).map((branch, i) => (
           <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.5cqw", minWidth: 0 }}>
-            <div className={s.box} style={{ flex: "none", minHeight: "7.4cqw", background: tone(i), fontSize: "1.7cqw" }}>{branch.head}</div>
-            <div className={`${s.box} ${s.boxLight}`} style={{ flex: 1, background: "#fff", color: hex(p.ink), border: `0.2cqw solid ${tone(i)}`, flexDirection: "column", fontSize: "1.6cqw" }}><span style={{ fontSize: "4.5cqw" }}>{branch.icon}</span>{branch.caption}</div>
+            <div className={s.box} style={{ flex: "none", minHeight: "6.8cqw", background: tone(i), fontSize: "1.65cqw" }}><MathText text={branch.head} /></div>
+            <div className={`${s.box} ${s.boxLight}`} style={{ flex: 1, background: "#fff", color: hex(p.ink), border: `0.2cqw solid ${tone(i)}`, display: "flex", flexDirection: "column", justifyContent: "center", gap: "0.4cqw", fontSize: "1.55cqw" }}>{branch.icon && <span style={{ fontSize: "3.4cqw", lineHeight: 1 }}>{branch.icon}</span>}<span><MathText text={branch.caption} /></span></div>
           </div>
         ))}</div>
-        {slide.takeaway && <div className={s.center} style={{ padding: "1cqw 2cqw", fontSize: "2cqw", fontWeight: 700, borderRadius: "3cqw", background: hex(p.soft), border: `0.2cqw solid ${hex(p.accent)}` }}>💡 {slide.takeaway}</div>}
+        {slide.takeaway && <div className={s.center} style={{ padding: "1cqw 2cqw", fontSize: "1.9cqw", fontWeight: 700, borderRadius: "2cqw", background: hex(p.soft), border: `0.2cqw solid ${hex(p.accent)}` }}>💡 <MathText text={slide.takeaway} /></div>}
       </>;
       break;
     }
     case "groups":
-      body = <>{centerTitle}<div className={`${s.sLead} ${s.center}`} style={{ color: hex(p.accent), fontWeight: 700 }}>{slide.lead}</div><div className={s.grid2}>{slide.points.slice(0, 4).map((point, i) => {
+      body = <>{centerTitle}{slide.lead && <div className={`${s.sLead} ${s.center}`} style={{ color: hex(p.accent), fontWeight: 700 }}><MathText text={slide.lead} /></div>}<div className={s.grid2}>{slide.points.slice(0, 4).map((point, i) => {
         const at = point.indexOf(":");
-        return <div key={i} style={{ display: "flex", flexDirection: "column", gap: "0.4cqw" }}><div className={s.box} style={{ flex: "none", background: tone(i), justifyContent: "flex-start" }}>👥 {at > 0 ? point.slice(0, at) : `${isKk ? "Топ" : "Группа"} ${i + 1}`}</div><div className={`${s.box} ${s.boxLight}`} style={{ background: "#fff", color: hex(p.ink), border: `0.2cqw solid ${tone(i)}` }}>{at > 0 ? point.slice(at + 1).trim() : point}</div></div>;
+        return <div key={i} style={{ display: "flex", flexDirection: "column", gap: "0.4cqw", minHeight: 0 }}><div className={s.box} style={{ flex: "none", background: tone(i), justifyContent: "flex-start", textAlign: "left" }}>👥 {at > 0 ? <MathText text={point.slice(0, at)} /> : `${isKk ? "Топ" : "Группа"} ${i + 1}`}</div><div className={`${s.box} ${s.boxLight}`} style={{ background: "#fff", color: hex(p.ink), border: `0.2cqw solid ${tone(i)}`, textAlign: "left", placeItems: "center start" }}><MathText text={at > 0 ? point.slice(at + 1).trim() : point} /></div></div>;
       })}</div></>;
       break;
     case "assessment": {
       const rows = slide.points.map(descriptorPoints);
       const total = rows.reduce((sum, row) => sum + (row.points ?? 0), 0);
-      body = <>{centerTitle}<div className={s.grow}>{rows.map((row, i) => <div key={i} className={s.row}><div className={`${s.box} ${s.boxLight}`} style={{ ...light, justifyContent: "flex-start" }}>{row.text}</div>{row.points !== null && <div className={s.box} style={{ flex: "0 0 10cqw", background: tone(i) }}>{row.points} {isKk ? "б." : "б."}</div>}</div>)}</div>{total > 0 && <div className={s.box} style={{ flex: "none", alignSelf: "flex-end", padding: "0.8cqw 2.5cqw", background: hex(p.accent) }}>{isKk ? "Барлығы" : "Итого"}: {total} б.</div>}</>;
+      body = <>{centerTitle}<div className={s.grow}>{rows.map((row, i) => <div key={i} className={s.row}><div className={`${s.box} ${s.boxLight}`} style={{ ...light, justifyContent: "flex-start", textAlign: "left", placeItems: "center start" }}><MathText text={row.text} /></div>{row.points !== null && <div className={s.box} style={{ flex: "0 0 10cqw", background: tone(i) }}>{row.points} {isKk ? "б." : "б."}</div>}</div>)}</div>{total > 0 && <div className={s.box} style={{ flex: "none", alignSelf: "flex-end", padding: "0.8cqw 2.5cqw", background: hex(p.accent) }}>{isKk ? "Барлығы" : "Итого"}: {total} б.</div>}</>;
       break;
     }
     case "thanks":
-      body = <div className={s.grow} style={{ justifyContent: "center", color: "#fff" }}><div className={`${s.sTitle} ${s.center}`} style={{ fontSize: "7cqw" }}>{slide.title}</div><div className={`${s.sLead} ${s.center}`}>{slide.lead}</div></div>;
+      body = <div className={s.grow} style={{ justifyContent: "center", color: "#fff" }}><div className={`${s.sTitle} ${s.center}`} style={{ fontSize: "6.4cqw" }}><MathText text={slide.title} /></div>{slide.lead && <div className={`${s.sLead} ${s.center}`} style={{ color: "rgba(255,255,255,0.9)" }}><MathText text={slide.lead} /></div>}</div>;
       break;
   }
   const background = slide.kind === "title" ? hex(p.soft) : slide.kind === "thanks" ? hex(p.accent) : "#fff";
@@ -639,6 +641,7 @@ export function DeckBuilder({ planId, topic }: { planId: string; topic: string }
   const [selected, setSelected] = useState(0);
   const [analyzing, setAnalyzing] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [buildingHtml, setBuildingHtml] = useState(false);
   const [presentonBusy, setPresentonBusy] = useState(false);
   const [presentonTemplate, setPresentonTemplate] = useState<PresentonTemplateId>("modern");
   const [presentonSlides, setPresentonSlides] = useState(8);
@@ -857,6 +860,46 @@ export function DeckBuilder({ planId, topic }: { planId: string; topic: string }
     }
   }
 
+  async function buildOfflineHtml() {
+    setBuildingHtml(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await fetch("/api/offline/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "deck",
+          title: topic,
+          theme,
+          language: isKk ? "kk" : "ru",
+          slides: slides.map(clean),
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error ?? (isKk ? "HTML презентациясын жасау мүмкін болмады" : "Не удалось собрать офлайн HTML"));
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Презентация - ${topic} (офлайн).html`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setMessage(
+        isKk
+          ? "Офлайн HTML презентациясы жүктелді. Кез келген браузерде интернетсіз және PowerPoint-сыз ашылады."
+          : "Офлайн-презентация (.html) скачана. Открывается двойным кликом в любом браузере без интернета и PowerPoint.",
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Ошибка");
+    } finally {
+      setBuildingHtml(false);
+    }
+  }
+
   const current = slides[Math.min(selected, slides.length - 1)];
 
   function patch(change: Partial<DeckSlide>) {
@@ -904,7 +947,7 @@ export function DeckBuilder({ planId, topic }: { planId: string; topic: string }
   const missingImagesCount = slides.filter(
     (sl) => SLIDE_FIELDS[sl.kind].includes("imagePrompt") && sl.imagePrompt.trim() && !sl.imageDataUri,
   ).length;
-  const anyBusy = analyzing || building || presentonBusy || Boolean(batchImgProgress);
+  const anyBusy = analyzing || building || buildingHtml || presentonBusy || Boolean(batchImgProgress);
 
   return (
     <div className={s.page}>
@@ -1062,6 +1105,9 @@ export function DeckBuilder({ planId, topic }: { planId: string; topic: string }
             <Button variant="outline" onClick={analyze} disabled={anyBusy}>{analyzing ? <Loader2 className="animate-spin" /> : <Sparkles />} {isKk ? "Жоспардан қайта жинау" : "Заново из плана"}</Button>
             <Button variant="outline" onClick={() => void buildWithPresenton()} disabled={anyBusy}>
               {presentonBusy ? <><Loader2 className="animate-spin" /> {isKk ? "AI дизайн…" : "AI-дизайн…"}</> : <><Sparkles /> {isKk ? "Presenton AI (.pptx)" : "Дизайн AI (.pptx)"}</>}
+            </Button>
+            <Button variant="outline" onClick={() => void buildOfflineHtml()} disabled={anyBusy}>
+              {buildingHtml ? <><Loader2 className="animate-spin" /> HTML…</> : <><Download className="size-4" /> {isKk ? "Офлайн (.html)" : "Офлайн (.html)"}</>}
             </Button>
             <Button onClick={build} disabled={anyBusy}>{building ? <><Loader2 className="animate-spin" /> {isKk ? "Жиналуда…" : "Собираем…"}</> : <><Presentation /> {isKk ? "Презентацияны жүктеу (.pptx)" : "Создать презентацию"}</>}</Button>
           </div>

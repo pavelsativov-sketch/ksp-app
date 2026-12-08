@@ -64,7 +64,14 @@ interface PlanFormProps {
   subjects: SubjectRow[];
   initialTab?: "meta" | "goals" | "context" | "flow" | "evaluation";
   /** Классы и группы учителя для привязки плана. */
-  classes?: Array<{ id: string; name: string }>;
+  classes?: Array<{
+    id: string;
+    name: string;
+    studentsCount?: number | null;
+    boysCount?: number | null;
+    girlsCount?: number | null;
+    subgroupsCount?: number;
+  }>;
   /** Isolates example local drafts without assigning a server plan ID. */
   exampleKey?: string;
 }
@@ -886,7 +893,25 @@ export function PlanForm({ initialPlan, subjects, classes = [], exampleKey, init
             <Label>{pe.meta.classGroup}</Label>
             <Select
               value={classId || "none"}
-              onValueChange={(v) => setState((prev) => ({ ...prev, classId: v === "none" ? "" : v }))}
+              onValueChange={(v) => {
+                const nextId = v === "none" ? "" : v;
+                const chosen = classes.find((c) => c.id === nextId);
+                setState((prev) => ({
+                  ...prev,
+                  classId: nextId,
+                  content: chosen
+                    ? {
+                        ...prev.content,
+                        header: {
+                          ...prev.content.header,
+                          grade: prev.content.header.grade || chosen.name,
+                          studentsPresent:
+                            prev.content.header.studentsPresent ?? chosen.studentsCount ?? null,
+                        },
+                      }
+                    : prev.content,
+                }));
+              }}
             >
               <SelectTrigger>
                 <SelectValue placeholder={pe.meta.noClass} />
@@ -894,10 +919,32 @@ export function PlanForm({ initialPlan, subjects, classes = [], exampleKey, init
               <SelectContent>
                 <SelectItem value="none">{pe.meta.noClass}</SelectItem>
                 {classes.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                    {c.studentsCount != null ? ` (${c.studentsCount} уч.)` : ""}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {(() => {
+              const selectedCls = classes.find((c) => c.id === classId);
+              if (!selectedCls) return null;
+              const parts = [
+                selectedCls.studentsCount != null ? `${selectedCls.studentsCount} уч.` : null,
+                selectedCls.boysCount != null || selectedCls.girlsCount != null
+                  ? `М: ${selectedCls.boysCount ?? "—"} · Д: ${selectedCls.girlsCount ?? "—"}`
+                  : null,
+                selectedCls.subgroupsCount && selectedCls.subgroupsCount > 0
+                  ? `${selectedCls.subgroupsCount} подгр.`
+                  : null,
+              ].filter(Boolean);
+              if (parts.length === 0) return null;
+              return (
+                <p className="text-xs text-muted-foreground">
+                  {parts.join(" · ")}
+                </p>
+              );
+            })()}
             {classes.length === 0 && (
               <p className="text-xs text-muted-foreground">
                 {pe.meta.classesHint}

@@ -45,11 +45,27 @@ function AnswerInput({
   const h = t.handouts;
   if (task.type === "MCQ" && answer.type === "MCQ") {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {task.options.map((opt, i) => (
-          <label key={i} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${answer.selectedIndex === i ? "border-primary bg-primary/5" : "border-border"}`}>
-            <input type="radio" name={`q-${task.id}`} checked={answer.selectedIndex === i} onChange={() => onChange({ type: "MCQ", selectedIndex: i })} />
-            <span><MathText text={opt} /></span>
+          <label
+            key={i}
+            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors ${
+              answer.selectedIndex === i
+                ? "border-primary bg-primary-soft font-medium text-foreground ring-1 ring-primary/30"
+                : "border-border bg-surface text-foreground hover:border-border-strong hover:bg-muted/50"
+            }`}
+          >
+            <input
+              type="radio"
+              name={`q-${task.id}`}
+              checked={answer.selectedIndex === i}
+              onChange={() => onChange({ type: "MCQ", selectedIndex: i })}
+              className="mt-0.5 accent-primary"
+            />
+            <span className="leading-relaxed">
+              <strong className="mr-1.5 text-primary">{String.fromCharCode(0x0410 + i)}.</strong>
+              <MathText text={opt} />
+            </span>
           </label>
         ))}
       </div>
@@ -57,13 +73,17 @@ function AnswerInput({
   }
   if (task.type === "TRUE_FALSE" && answer.type === "TRUE_FALSE") {
     return (
-      <div className="flex gap-2">
+      <div className="grid grid-cols-2 gap-3">
         {([true, false] as const).map((v) => (
           <button
             key={String(v)}
             type="button"
             onClick={() => onChange({ type: "TRUE_FALSE", selected: v })}
-            className={`flex-1 rounded-xl border p-3 font-medium ${answer.selected === v ? "border-primary bg-primary/5" : "border-border"}`}
+            className={`rounded-xl border p-3.5 text-base font-semibold transition-colors ${
+              answer.selected === v
+                ? "border-primary bg-primary-soft text-primary ring-1 ring-primary/30"
+                : "border-border bg-surface text-foreground hover:border-border-strong hover:bg-muted/50"
+            }`}
           >
             {v ? h.trueLabel : h.falseLabel}
           </button>
@@ -180,14 +200,36 @@ export function HomeworkRunner({ assignment }: { assignment: PublicAssignment })
 
   if (!started) {
     return (
-      <div className="mx-auto max-w-md space-y-4 px-4 py-16 text-center">
-        <p className="editorial-kicker">{r.kicker}</p>
-        <h1 className="editorial-display text-3xl">{assignment.title}</h1>
-        <p className="text-sm text-muted-foreground">{r.tasksW}: {assignment.total} · {r.noLogin}</p>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={r.namePh} maxLength={100} />
-        <Button onClick={() => name.trim() && setStarted(true)} disabled={!name.trim()} className="w-full">
-          {r.start} <ArrowRight className="size-4" />
-        </Button>
+      <div className="mx-auto max-w-md px-4 py-14">
+        <div className="space-y-5 rounded-2xl border border-border bg-surface p-7 text-center shadow-card">
+          <div className="space-y-2">
+            <p className="editorial-kicker">{r.kicker}</p>
+            <h1 className="editorial-display text-2xl sm:text-3xl">{assignment.title}</h1>
+            <p className="text-sm text-muted-foreground">
+              {[assignment.subject, assignment.grade ? `${assignment.grade} ${locale === "kk" ? "сынып" : "класс"}` : null, `${r.tasksW}: ${assignment.total}`]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
+          <div className="space-y-2 text-left">
+            <label htmlFor="student-fullname" className="text-xs font-semibold text-muted-foreground">
+              {locale === "kk" ? "Оқушының аты-жөні (ТАӘ)" : "Имя и фамилия ученика"}
+            </label>
+            <Input
+              id="student-fullname"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) setStarted(true); }}
+              placeholder={r.namePh}
+              maxLength={100}
+              autoFocus
+            />
+          </div>
+          <Button onClick={() => name.trim() && setStarted(true)} disabled={!name.trim()} className="w-full" size="lg">
+            {r.start} <ArrowRight className="size-4" />
+          </Button>
+          <p className="text-xs text-muted-foreground">{r.noLogin}</p>
+        </div>
       </div>
     );
   }
@@ -256,22 +298,61 @@ export function HomeworkRunner({ assignment }: { assignment: PublicAssignment })
     }
   }
 
+  const isAnswered = (a: TaskAnswer | undefined) => {
+    if (!a) return false;
+    switch (a.type) {
+      case "MCQ": return a.selectedIndex !== null;
+      case "TRUE_FALSE": return a.selected !== null;
+      case "SHORT_ANSWER": return a.text.trim().length > 0;
+      case "FILL_BLANK": return a.fillers.some((f) => f.trim().length > 0);
+      case "MATCHING": return a.pairs.length > 0;
+      case "ORDERING": return a.order.length > 0;
+      case "NUMERIC": return a.value !== null;
+    }
+  };
+  const answeredCount = answers.filter(isAnswered).length;
+
   return (
-    <div className="mx-auto max-w-2xl space-y-5 px-4 py-12">
-      <div>
-        <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-          <span>{assignment.title} · {name}</span>
-          <span>{r.taskOf.replace("{a}", String(step + 1)).replace("{b}", String(assignment.total))}</span>
+    <div className="mx-auto max-w-2xl space-y-5 px-4 py-10">
+      <div className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="font-semibold text-foreground">{assignment.title} · {name}</span>
+          <span className="tabular-nums">
+            {r.taskOf.replace("{a}", String(step + 1)).replace("{b}", String(assignment.total))} ·{" "}
+            {locale === "kk" ? `Жауап берілді: ${answeredCount}/${assignment.total}` : `Отвечено: ${answeredCount}/${assignment.total}`}
+          </span>
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full bg-primary transition-all" style={{ width: `${((step + 1) / assignment.total) * 100}%` }} />
+        <div className="h-2 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-primary transition-all duration-300" style={{ width: `${((step + 1) / assignment.total) * 100}%` }} />
+        </div>
+        <div className="flex flex-wrap gap-1.5" role="navigation" aria-label={locale === "kk" ? "Тапсырмалар тізімі" : "Навигация по заданиям"}>
+          {assignment.tasks.map((tItem, idx) => {
+            const done = isAnswered(answers[idx]);
+            const active = idx === step;
+            return (
+              <button
+                key={tItem.id}
+                type="button"
+                onClick={() => setStep(idx)}
+                className={`h-8 min-w-8 rounded-lg px-2 text-xs font-bold tabular-nums transition-colors ${
+                  active
+                    ? "bg-primary text-white shadow-xs"
+                    : done
+                      ? "bg-success-soft text-success border border-success/30"
+                      : "bg-muted text-muted-foreground hover:bg-primary-soft hover:text-foreground"
+                }`}
+              >
+                {idx + 1}
+              </button>
+            );
+          })}
         </div>
       </div>
-      <div className="rounded-2xl border border-border bg-surface p-5">
-        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{r.points.replace("{n}", String(task.points))}</p>
-        <h2 className="mt-1 text-lg font-semibold"><MathText text={task.question} /></h2>
-        {task.hint && <p className="mt-1 text-sm text-warning">{r.hintL} <MathText text={task.hint} /></p>}
-        <div className="mt-4">
+      <div className="rounded-2xl border border-border bg-surface p-6 shadow-card">
+        <p className="text-xs font-bold uppercase tracking-wide text-primary">{r.points.replace("{n}", String(task.points))}</p>
+        <h2 className="mt-2 whitespace-pre-wrap text-lg font-semibold leading-relaxed text-foreground"><MathText text={task.question} /></h2>
+        {task.hint && <p className="mt-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning">{r.hintL} <MathText text={task.hint} /></p>}
+        <div className="mt-5">
           <AnswerInput
             task={task}
             answer={answers[step]}

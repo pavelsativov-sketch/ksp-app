@@ -114,10 +114,10 @@ export interface DeckPalette {
 }
 
 export const DECK_PALETTES: Record<DeckTheme, DeckPalette> = {
-  network: { ink: "1f2433", muted: "5a6072", net: "e4e6ec", accent: "4f5fa3", band: "4f5fa3", soft: "eef0f7", tones: ["7cc4b4", "5a68a8", "f4a64b", "b7a6e6", "e88a9a", "6bb3e0"] },
-  lavender: { ink: "1e1a3c", muted: "5f5a80", net: "ece7fb", accent: "6d3bea", band: "6d3bea", soft: "efe8ff", tones: ["8b6cf0", "5aa9f2", "f08fc0", "53c2a5", "f4b04f", "9d7ae8"] },
-  ocean: { ink: "0f2a3a", muted: "4c6573", net: "dcedf3", accent: "0c7fa8", band: "0c7fa8", soft: "e3f4f9", tones: ["16a3b8", "2f6fe4", "37c29a", "f2a33c", "5b7ee8", "2dbbd0"] },
-  sunset: { ink: "3a1d20", muted: "7a5a55", net: "f8e4da", accent: "d6532f", band: "d6532f", soft: "fff0e6", tones: ["f07a3c", "e04f7a", "f4b13d", "a25fd1", "e8665a", "f2954a"] },
+  network: { ink: "1a1f36", muted: "4f566b", net: "dfe3ee", accent: "3f4f9e", band: "3f4f9e", soft: "eef1fa", tones: ["1d786b", "44539c", "c46814", "6545b5", "ba3a62", "1e6fa3"] },
+  lavender: { ink: "1c1738", muted: "554f78", net: "e6e0fa", accent: "5f30dc", band: "5f30dc", soft: "f1ebff", tones: ["5f35d1", "2264bf", "b52e75", "187a62", "bf6712", "7042c7"] },
+  ocean: { ink: "0e2636", muted: "435d6b", net: "d5eaf2", accent: "0a7299", band: "0a7299", soft: "e6f5fa", tones: ["0c758a", "1e56bd", "177d5d", "bf6610", "3d58bd", "0a6994"] },
+  sunset: { ink: "33181b", muted: "6e4e49", net: "f5dfd4", accent: "c24420", band: "c24420", soft: "fff1e8", tones: ["c44a16", "b52658", "b3660c", "7537b3", "bf3732", "a35412"] },
 };
 
 export interface InfographicBranch {

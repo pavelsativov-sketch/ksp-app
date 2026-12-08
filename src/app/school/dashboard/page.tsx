@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { requireSchoolAccess } from "@/lib/school";
 import { getActiveSchool, formatSchoolSubtitle } from "@/lib/school/active";
+import { hasSchoolPermission } from "@/lib/school/role-matrix";
 import { getSchoolOverview } from "@/lib/school-analytics";
 import { getTeacherJournalAnalytics } from "@/lib/journal";
 import { getDict } from "@/lib/i18n/server";
@@ -27,6 +30,14 @@ export default async function SchoolDashboardPage() {
   const { locale } = await getDict();
   const isKk = locale === "kk";
   const schoolId = school._id!.toString();
+  const member = await requireSchoolAccess(user.id, schoolId);
+  if (member.role === "student") {
+    redirect("/analytics");
+  }
+  if (!hasSchoolPermission(member.role, member.granted_permissions, "school:reports:read")) {
+    const personal = await getTeacherJournalAnalytics(user.id);
+    return <PersonalSchoolDashboard data={personal} />;
+  }
   const overview = await getSchoolOverview(schoolId);
 
   const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
@@ -108,6 +119,7 @@ export default async function SchoolDashboardPage() {
                 <Tile href="/school/teachers" label={isKk ? "Педагогтер" : "Педагоги"} />
                 <Tile href="/school/approvals" label={isKk ? "Келісу" : "Согласование"} />
                 <Tile href="/school/reports" label={isKk ? "Есептер" : "Отчёты"} />
+                <Tile href="/analytics" label={isKk ? "Үлгерім талдауы" : "Аналитика успеваемости"} />
               </CardContent>
             </Card>
           </div>

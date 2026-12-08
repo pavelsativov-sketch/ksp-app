@@ -4,6 +4,9 @@ import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { executeWithFallback } from "@/lib/ai/providers";
 import { COL, getDb, isMongoConfigured } from "@/lib/mongo";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
+import { analyzeOutputSafety, guardAiRequest, guardErrorResponse, recordOutputFilteredIncident } from "@/lib/ai/guard";
+import { hardenSystemPrompt } from "@/lib/ai/safety-prompts";
+import { isStudentOnlyUser } from "@/lib/school-permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +15,12 @@ export const maxDuration = 120; // каскад провайдеров до 90 �
 export async function GET(req: Request) {
   const auth = await requireApiAuth();
   if (auth.response) return auth.response;
+  if (await isStudentOnlyUser(auth.user.id)) {
+    return NextResponse.json(
+      { error: "Доступ запрещён: школьные инструменты педагога недоступны роли «Ученик»." },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   if (!isMongoConfigured()) return NextResponse.json({ docs: [] });
 
   const url = new URL(req.url);
@@ -45,6 +54,12 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireApiAuth();
   if (auth.response) return auth.response;
+  if (await isStudentOnlyUser(auth.user.id)) {
+    return NextResponse.json(
+      { error: "Доступ запрещён: школьные инструменты педагога недоступны роли «Ученик»." },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
   const rl = await checkRateLimitAsync(`school:ai-tools:${auth.user.id}`, 30, 60_000);
   if (!rl.ok) {
@@ -237,27 +252,55 @@ ${agendaCustom ? `- Дополнительные вопросы: ${agendaCustom}
   }
 
   const lang = params.language === "kz" || params.language === "kk" ? "kz" : "ru";
+  const guardLang = lang === "kz" ? "kk" : "ru";
   if (lang === "kz") {
     systemPrompt += "\nМАҢЫЗДЫ ТАЛАП: Бүкіл ресми құжатты тек қана ҚАЗАҚ ТІЛІНДЕ (ресми педагогикалық-іскери стильде) құрастыр.";
     userPrompt += "\n\nҚұжатты толығымен қазақ тілінде жаз.";
   }
+
+  const guard = await guardAiRequest({
+    userId: auth.user.id,
+    text: userPrompt,
+    endpoint: "/api/school/ai-tools",
+    lang: guardLang,
+  });
+  if (!guard.allowed) return guardErrorResponse(guard);
+  if (guard.role === "student") {
+    return NextResponse.json(
+      { error: "Доступ запрещён: школьные инструменты педагога недоступны роли «Ученик»." },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const hardenedSystem = hardenSystemPrompt(systemPrompt, { lang: guardLang, role: guard.role, domain: "general" });
 
   // Школьный документ — вспомогательный AI-материал: тратит квоту assist.
   const quota = await reserveQuotaOrResponse(auth.user, "assist");
   if (!quota.ok) return quota.response;
 
   try {
-    const completion = await executeWithFallback("enhance", async (client, model) => {
+    const rawCompletion = await executeWithFallback("enhance", async (client, model) => {
       const response = await client.chat.completions.create({
         model,
         temperature: 0.3,
         messages: [
-          { role: "system", content: systemPrompt },
+          { role: "system", content: hardenedSystem },
           { role: "user", content: userPrompt },
         ],
       });
       return response.choices[0]?.message?.content || "";
     });
+    const outCheck = analyzeOutputSafety(rawCompletion, guardLang);
+    if (!outCheck.safe) {
+      void recordOutputFilteredIncident({
+        userId: auth.user.id,
+        schoolIds: guard.schoolIds,
+        role: guard.role,
+        endpoint: "/api/school/ai-tools",
+        reason: outCheck.reason ?? "filtered",
+      });
+    }
+    const completion = outCheck.sanitized;
     await quota.reservation.finalize(Boolean(completion.trim()));
 
     if (isMongoConfigured() && completion.trim()) {

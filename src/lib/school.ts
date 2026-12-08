@@ -1,6 +1,6 @@
 import { ObjectId, type Filter } from "mongodb";
 import { getDb, COL } from "./mongo";
-import { SCHOOL_ADMIN_FORBIDDEN_PERMISSIONS, type SchoolPermission, type SchoolRole } from "./school/role-matrix";
+import { SCHOOL_ADMIN_FORBIDDEN_PERMISSIONS, SCHOOL_ROLE_RANK, type SchoolPermission, type SchoolRole } from "./school/role-matrix";
 
 // Types
 export interface SchoolDoc {
@@ -29,6 +29,9 @@ export interface SchoolMemberDoc {
   granted_permissions?: SchoolPermission[];
   full_name: string;
   subject?: string;
+  /** Для роли student: привязка к классу и ключу ученика для строгого доступа только к своим данным. */
+  class_name?: string;
+  student_key?: string;
   joined_at: Date;
 }
 
@@ -39,6 +42,7 @@ export interface StudentDoc {
   class_name: string; // e.g. "7А"
   class_grade: number; // 1-11
   gender: 'M' | 'F';
+  subgroup?: string | null; // e.g. "1", "2", "boys", "girls"
   birth_date?: string;
   iin_last4?: string; // last 4 digits only, for matching
   status: 'active' | 'transferred' | 'graduated';
@@ -212,13 +216,6 @@ export async function getSchoolClasses(schoolId: string): Promise<string[]> {
   return classes.sort();
 }
 
-const rolePriorities = {
-  admin: 4,
-  director: 3,
-  deputy: 2,
-  teacher: 1
-};
-
 export async function requireSchoolAccess(userId: string, schoolId: string, minRole?: SchoolRole): Promise<SchoolMemberDoc> {
   const db = await getDb();
   const member = await db.collection<SchoolMemberDoc>(COL.schoolMembers).findOne({ 
@@ -231,8 +228,12 @@ export async function requireSchoolAccess(userId: string, schoolId: string, minR
   }
 
   if (minRole) {
-    const memberPriority = rolePriorities[member.role] || 0;
-    const requiredPriority = rolePriorities[minRole] || 0;
+    // Legacy zero-default admin не получает автоматических привилегий для проверок minRole.
+    if (member.role === 'admin' && minRole !== 'admin') {
+      throw new Error('Access denied: insufficient role');
+    }
+    const memberPriority = SCHOOL_ROLE_RANK[member.role] ?? 0;
+    const requiredPriority = SCHOOL_ROLE_RANK[minRole] ?? 0;
     if (memberPriority < requiredPriority) {
       throw new Error('Access denied: insufficient role');
     }

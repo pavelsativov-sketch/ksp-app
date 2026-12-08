@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -10,8 +10,10 @@ import {
   FileUp,
   GraduationCap,
   Loader2,
+  Plus,
   RefreshCw,
   School,
+  Split,
   Trash2,
   UserPlus,
   Users,
@@ -21,7 +23,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import { addClassAction } from "@/app/actions/classes";
 import { extractRowsFromOfficeFile, parseStudentsFromRows } from "@/lib/office-table-import";
+import {
+  formatGenderShort,
+  formatSubgroupLabel,
+  inferStudentGender,
+  type StudentGender,
+} from "@/lib/bilimclass-sync";
+import type { SubgroupMode } from "@/lib/classes";
 import type { TeacherJournalAnalytics } from "@/lib/journal";
 
 function PersonalModeBanner() {
@@ -192,18 +202,41 @@ export function PersonalStudentsView({
   const router = useRouter();
   const { locale } = useUiLocale();
   const isKk = locale === "kk";
+  const lang: "ru" | "kz" = isKk ? "kz" : "ru";
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [classFilter, setClassFilter] = useState(initialClassFilter);
+  const [subgroupFilter, setSubgroupFilter] = useState("");
+  const [genderFilter, setGenderFilter] = useState<"" | "M" | "F">("");
   const [className, setClassName] = useState(initialClassFilter || initialData.classes[0]?.className || "7А");
+  const [defaultGenderMode, setDefaultGenderMode] = useState<"auto" | "" | "M" | "F">("auto");
+  const [defaultSubgroup, setDefaultSubgroup] = useState("");
   const [namesText, setNamesText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const visible = initialData.students.filter(
-    (s) => !classFilter || s.className === classFilter,
+  const visible = initialData.students.filter((s) => {
+    if (classFilter && s.className !== classFilter) return false;
+    if (subgroupFilter && (s.subgroup ?? "") !== subgroupFilter) return false;
+    if (genderFilter && s.gender !== genderFilter) return false;
+    return true;
+  });
+
+  const boysVisible = visible.filter((s) => s.gender === "M").length;
+  const girlsVisible = visible.filter((s) => s.gender === "F").length;
+
+  const availableSubgroups = Array.from(
+    new Set(
+      initialData.students
+        .filter((s) => !classFilter || s.className === classFilter)
+        .map((s) => s.subgroup)
+        .filter((sg): sg is string => Boolean(sg)),
+    ),
   );
 
-  async function submitBatchedStudents(grouped: Map<string, string[]>) {
+  async function submitBatchedStudents(
+    grouped: Map<string, Array<{ fullName: string; gender?: StudentGender; subgroup?: string | null }>>,
+  ) {
     let totalAdded = 0;
     for (const [cls, list] of grouped.entries()) {
       for (let offset = 0; offset < list.length; offset += 80) {
@@ -211,7 +244,7 @@ export function PersonalStudentsView({
         const res = await fetch("/api/journal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "add-students", className: cls, names: chunk }),
+          body: JSON.stringify({ action: "add-students", className: cls, students: chunk }),
         });
         const json = (await res.json().catch(() => null)) as { added?: number; error?: string } | null;
         if (!res.ok) throw new Error(json?.error || "Не удалось добавить учеников");
@@ -231,7 +264,17 @@ export function PersonalStudentsView({
     setBusy(true);
     setNotice(null);
     try {
-      const grouped = new Map<string, string[]>([[className.trim() || "7А", names]]);
+      const items = names.map((fullName) => ({
+        fullName,
+        gender:
+          defaultGenderMode === "auto"
+            ? inferStudentGender(fullName)
+            : defaultGenderMode === "M" || defaultGenderMode === "F"
+              ? defaultGenderMode
+              : null,
+        subgroup: defaultSubgroup || null,
+      }));
+      const grouped = new Map([[className.trim() || "7А", items]]);
       const added = await submitBatchedStudents(grouped);
       setNamesText("");
       setNotice(isKk ? `Қосылған оқушылар: ${added}` : `Добавлено учеников: ${added}`);
@@ -259,10 +302,14 @@ export function PersonalStudentsView({
             : "В файле не найдено ФИО учеников",
         );
       }
-      const grouped = new Map<string, string[]>();
+      const grouped = new Map<string, Array<{ fullName: string; gender?: StudentGender; subgroup?: string | null }>>();
       for (const item of parsed) {
         const list = grouped.get(item.className) ?? [];
-        list.push(item.fullName);
+        list.push({
+          fullName: item.fullName,
+          gender: item.gender ?? inferStudentGender(item.fullName),
+          subgroup: item.subgroup ?? (defaultSubgroup || null),
+        });
         grouped.set(item.className, list);
       }
       const added = await submitBatchedStudents(grouped);
@@ -274,6 +321,48 @@ export function PersonalStudentsView({
       router.refresh();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Ошибка импорта файла");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateStudentMeta(
+    studentId: string,
+    patch: { gender?: StudentGender; subgroup?: string | null },
+  ) {
+    setUpdatingId(studentId);
+    try {
+      await fetch("/api/journal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update-student", studentId, ...patch }),
+      });
+      router.refresh();
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function handleSplitSubgroups(mode: "alphabetical" | "gender" | "balanced") {
+    if (!classFilter || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/journal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "split-subgroups", className: classFilter, mode }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { updated?: number; error?: string };
+      if (!res.ok) throw new Error(data.error || "Не удалось разделить на подгруппы");
+      setNotice(
+        isKk
+          ? `«${classFilter}» сыныбы топшаларға бөлінді (${data.updated ?? 0} оқ.)`
+          : `Класс «${classFilter}» разделён на подгруппы (${data.updated ?? 0} уч.)`,
+      );
+      router.refresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Ошибка деления на подгруппы");
     } finally {
       setBusy(false);
     }
@@ -322,34 +411,81 @@ export function PersonalStudentsView({
     <main className="mx-auto max-w-4xl px-4 py-8 md:px-6">
       <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="editorial-kicker">Контингент</p>
-          <h1 className="editorial-display mt-1 text-3xl">Ученики ({initialData.students.length})</h1>
+          <p className="editorial-kicker">{isKk ? "Контингент" : "Контингент"}</p>
+          <h1 className="editorial-display mt-1 text-3xl">
+            {isKk ? "Оқушылар" : "Ученики"} ({initialData.students.length})
+          </h1>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={() => void syncHomework()} disabled={busy}>
           <RefreshCw className={`size-4 ${busy ? "animate-spin" : ""}`} />
-          Подтянуть ФИО из ДЗ
+          {isKk ? "ҮТ-дан АТЖ тарту" : "Подтянуть ФИО из ДЗ"}
         </Button>
       </header>
       <PersonalModeBanner />
 
       <Card className="mb-6">
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Добавить учеников (по одному или списком)</CardTitle>
+          <CardTitle className="text-base">
+            {isKk ? "Оқушыларды қосу (бір-бірден немесе тізіммен)" : "Добавить учеников (по одному или списком)"}
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={addStudents} className="space-y-3 text-sm">
-            <div className="max-w-xs">
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">Класс</label>
-              <Input
-                value={className}
-                onChange={(e) => setClassName(e.target.value)}
-                placeholder="Например: 7А"
-                required
-              />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  {isKk ? "Сынып" : "Класс"}
+                </label>
+                <Input
+                  list="personal-classes-list"
+                  value={className}
+                  onChange={(e) => setClassName(e.target.value)}
+                  placeholder="Например: 7А"
+                  required
+                />
+                <datalist id="personal-classes-list">
+                  {initialData.classes.map((c) => (
+                    <option key={c.className} value={c.className} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  {isKk ? "Жынысы (әдепкі)" : "Пол (по умолчанию)"}
+                </label>
+                <select
+                  value={defaultGenderMode}
+                  onChange={(e) => setDefaultGenderMode(e.target.value as "auto" | "" | "M" | "F")}
+                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
+                >
+                  <option value="auto">{isKk ? "АТЖ бойынша авто" : "Авто по ФИО"}</option>
+                  <option value="">{isKk ? "Көрсетпеу" : "Не указывать"}</option>
+                  <option value="M">{isKk ? "Ұлдар (М)" : "Мальчики (М)"}</option>
+                  <option value="F">{isKk ? "Қыздар (Ж)" : "Девочки (Ж)"}</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  {isKk ? "Топша" : "Подгруппа"}
+                </label>
+                <select
+                  value={defaultSubgroup}
+                  onChange={(e) => setDefaultSubgroup(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
+                >
+                  <option value="">{isKk ? "Топшасыз" : "Без подгруппы"}</option>
+                  <option value="1">{isKk ? "1-топша" : "1 подгруппа"}</option>
+                  <option value="2">{isKk ? "2-топша" : "2 подгруппа"}</option>
+                  <option value="boys">{isKk ? "Ұлдар" : "Мальчики"}</option>
+                  <option value="girls">{isKk ? "Қыздар" : "Девочки"}</option>
+                </select>
+              </div>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                ФИО учеников (каждое с новой строки)
+                {isKk
+                  ? "Оқушылардың АТЖ (әр жолда біреуден)"
+                  : "ФИО учеников (каждое с новой строки)"}
               </label>
               <Textarea
                 rows={3}
@@ -388,21 +524,21 @@ export function PersonalStudentsView({
       </Card>
 
       {initialData.classes.length > 0 && (
-        <div className="mb-4 flex flex-wrap gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setClassFilter("")}
+            onClick={() => { setClassFilter(""); setSubgroupFilter(""); }}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
               classFilter === "" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
             }`}
           >
-            Все классы ({initialData.students.length})
+            {isKk ? "Барлық сыныптар" : "Все классы"} ({initialData.students.length})
           </button>
           {initialData.classes.map((c) => (
             <button
               key={c.className}
               type="button"
-              onClick={() => setClassFilter(c.className)}
+              onClick={() => { setClassFilter(c.className); setSubgroupFilter(""); setClassName(c.className); }}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
                 classFilter === c.className
                   ? "bg-primary text-primary-foreground"
@@ -415,6 +551,78 @@ export function PersonalStudentsView({
         </div>
       )}
 
+      {/* Фильтры по полу, подгруппам и авто-деление класса на подгруппы */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-foreground">
+            {isKk ? "Көрсетілген:" : "Показано:"} {visible.length}
+          </span>
+          <span className="text-muted-foreground">
+            ({isKk ? `Ұл: ${boysVisible} · Қыз: ${girlsVisible}` : `Мальчики: ${boysVisible} · Девочки: ${girlsVisible}`})
+          </span>
+          <div className="flex items-center gap-1">
+            {(["", "M", "F"] as const).map((g) => (
+              <button
+                key={g || "all"}
+                type="button"
+                onClick={() => setGenderFilter(g)}
+                className={`rounded-md px-2 py-0.5 font-medium ${
+                  genderFilter === g ? "bg-primary text-primary-foreground" : "bg-surface text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                {g === "" ? (isKk ? "Бәрі" : "Все") : g === "M" ? (isKk ? "Ұлдар" : "Мальчики") : (isKk ? "Қыздар" : "Девочки")}
+              </button>
+            ))}
+          </div>
+          {availableSubgroups.length > 0 && (
+            <select
+              value={subgroupFilter}
+              onChange={(e) => setSubgroupFilter(e.target.value)}
+              className="h-7 rounded-md border border-border bg-surface px-2 text-xs"
+            >
+              <option value="">{isKk ? "Барлық топшалар" : "Все подгруппы"}</option>
+              {availableSubgroups.map((sg) => (
+                <option key={sg} value={sg}>
+                  {formatSubgroupLabel(sg, lang)}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {classFilter && visible.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-muted-foreground">
+              <Split className="size-3.5" /> {isKk ? "Топшаға бөлу:" : "Разделить:"}
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSplitSubgroups("alphabetical")}
+              className="rounded-md border border-border bg-surface px-2 py-0.5 font-medium hover:bg-muted"
+            >
+              {isKk ? "1 / 2 (әліпби)" : "1 / 2 (по алфавиту)"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSplitSubgroups("balanced")}
+              className="rounded-md border border-border bg-surface px-2 py-0.5 font-medium hover:bg-muted"
+            >
+              {isKk ? "1 / 2 (тең М+Қ)" : "1 / 2 (поровну М+Д)"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSplitSubgroups("gender")}
+              className="rounded-md border border-border bg-surface px-2 py-0.5 font-medium hover:bg-muted"
+            >
+              {isKk ? "Ұлдар / Қыздар" : "Мальчики / Девочки"}
+            </button>
+          </div>
+        )}
+      </div>
+
       {visible.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
@@ -425,10 +633,44 @@ export function PersonalStudentsView({
         <div className="divide-y divide-border rounded-xl border border-border bg-surface">
           {visible.map((st, idx) => (
             <div key={st.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-              <div>
-                <span className="mr-2 text-xs text-muted-foreground">{idx + 1}.</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">{idx + 1}.</span>
                 <span className="font-medium">{st.fullName}</span>
-                <span className="ml-2 rounded bg-muted px-2 py-0.5 text-xs">{st.className}</span>
+                <span className="rounded bg-muted px-2 py-0.5 text-xs">{st.className}</span>
+                <button
+                  type="button"
+                  disabled={updatingId === st.id}
+                  onClick={() =>
+                    void updateStudentMeta(st.id, {
+                      gender: st.gender === "M" ? "F" : st.gender === "F" ? null : "M",
+                    })
+                  }
+                  title={isKk ? "Жынысын ауыстыру (Ұл / Қыз)" : "Переключить пол (М / Ж)"}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                    st.gender === "M"
+                      ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                      : st.gender === "F"
+                        ? "bg-pink-500/15 text-pink-700 dark:text-pink-300"
+                        : "bg-muted text-muted-foreground hover:bg-muted/80"
+                  }`}
+                >
+                  {formatGenderShort(st.gender ?? null, lang)}
+                </button>
+                <select
+                  aria-label={`${isKk ? "Топша" : "Подгруппа"}: ${st.fullName}`}
+                  disabled={updatingId === st.id}
+                  value={st.subgroup ?? ""}
+                  onChange={(e) =>
+                    void updateStudentMeta(st.id, { subgroup: e.target.value || null })
+                  }
+                  className="h-6 rounded-md border border-border bg-background px-1.5 text-[11px] text-muted-foreground"
+                >
+                  <option value="">{isKk ? "Топшасыз" : "без п/гр"}</option>
+                  <option value="1">{isKk ? "1-топша" : "1 п/гр"}</option>
+                  <option value="2">{isKk ? "2-топша" : "2 п/гр"}</option>
+                  <option value="boys">{isKk ? "Ұлдар" : "Мальчики"}</option>
+                  <option value="girls">{isKk ? "Қыздар" : "Девочки"}</option>
+                </select>
               </div>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
                 <span>
@@ -455,69 +697,254 @@ export function PersonalStudentsView({
 }
 
 export function PersonalClassesView({ data }: { data: TeacherJournalAnalytics }) {
+  const router = useRouter();
+  const { locale } = useUiLocale();
+  const isKk = locale === "kk";
+  const lang: "ru" | "kz" = isKk ? "kz" : "ru";
+  const [name, setName] = useState("");
+  const [grade, setGrade] = useState("");
+  const [studentsCount, setStudentsCount] = useState("");
+  const [boysCount, setBoysCount] = useState("");
+  const [girlsCount, setGirlsCount] = useState("");
+  const [subgroupMode, setSubgroupMode] = useState<SubgroupMode>("none");
+  const [notice, setNotice] = useState<{ error?: string; info?: string }>({});
+  const [pending, startTransition] = useTransition();
+
+  function handleAddClass(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setNotice({});
+    const formData = new FormData(e.currentTarget);
+    startTransition(async () => {
+      const res = await addClassAction({}, formData);
+      setNotice(res);
+      if (!res.error) {
+        setName("");
+        setGrade("");
+        setStudentsCount("");
+        setBoysCount("");
+        setGirlsCount("");
+        setSubgroupMode("none");
+      }
+      router.refresh();
+    });
+  }
+
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8 md:px-6">
-      <header className="mb-4">
-        <p className="editorial-kicker">Учебная нагрузка</p>
-        <h1 className="editorial-display mt-1 text-3xl">Мои классы</h1>
+    <main className="mx-auto max-w-5xl px-4 py-8 md:px-6">
+      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="editorial-kicker">{isKk ? "Оқу жүктемесі" : "Учебная нагрузка"}</p>
+          <h1 className="editorial-display mt-1 text-3xl">{isKk ? "Менің сыныптарым" : "Мои классы"}</h1>
+        </div>
+        <Button asChild size="sm" variant="outline">
+          <Link href="/profile">{isKk ? "Профильде баптау" : "Расширенная настройка в профиле"}</Link>
+        </Button>
       </header>
       <PersonalModeBanner />
+
+      {/* Быстрое добавление класса с составом и подгруппами */}
+      <Card className="mb-6">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">
+            {isKk ? "Сынып қосу (оқушы саны, ұл/қыз, топшалар)" : "Добавить класс (количество учеников, мальчики/девочки, подгруппы)"}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleAddClass} className="space-y-3 text-sm">
+            <div className="grid gap-2.5 sm:grid-cols-6">
+              <Input
+                name="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={isKk ? "Мыс. 7А" : "Напр. 7А"}
+                required
+                disabled={pending}
+                className="h-9"
+              />
+              <select
+                name="grade"
+                value={grade}
+                onChange={(e) => setGrade(e.target.value)}
+                disabled={pending}
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              >
+                <option value="">{isKk ? "Сынып / топ" : "Параллель"}</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((g) => (
+                  <option key={g} value={g}>{g} {isKk ? "сынып" : "кл."}</option>
+                ))}
+              </select>
+              <Input
+                name="studentsCount"
+                type="number"
+                min={0}
+                max={60}
+                value={studentsCount}
+                onChange={(e) => setStudentsCount(e.target.value)}
+                placeholder={isKk ? "Барлығы" : "Всего уч."}
+                disabled={pending}
+                className="h-9"
+              />
+              <Input
+                name="boysCount"
+                type="number"
+                min={0}
+                max={60}
+                value={boysCount}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setBoysCount(v);
+                  if (v !== "" && girlsCount !== "") setStudentsCount(String(Number(v) + Number(girlsCount)));
+                }}
+                placeholder={isKk ? "Ұлдар" : "Мальчики"}
+                disabled={pending}
+                className="h-9"
+              />
+              <Input
+                name="girlsCount"
+                type="number"
+                min={0}
+                max={60}
+                value={girlsCount}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setGirlsCount(v);
+                  if (boysCount !== "" && v !== "") setStudentsCount(String(Number(boysCount) + Number(v)));
+                }}
+                placeholder={isKk ? "Қыздар" : "Девочки"}
+                disabled={pending}
+                className="h-9"
+              />
+              <select
+                name="subgroupMode"
+                value={subgroupMode}
+                onChange={(e) => setSubgroupMode(e.target.value as SubgroupMode)}
+                disabled={pending}
+                className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+              >
+                <option value="none">{isKk ? "Топшасыз" : "Без подгрупп"}</option>
+                <option value="numbered">{isKk ? "2 топша (1 / 2)" : "2 подгруппы (1 / 2)"}</option>
+                <option value="gender">{isKk ? "Ұлдар / Қыздар" : "Мальчики / Девочки"}</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit" size="sm" disabled={pending || !name.trim()}>
+                {pending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                {isKk ? "Сынып қосу" : "Добавить класс"}
+              </Button>
+              {notice.error && <span className="text-xs text-destructive">{notice.error}</span>}
+              {notice.info && <span className="text-xs text-emerald-700 dark:text-emerald-300">{notice.info}</span>}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
 
       {data.classes.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Классы появятся автоматически, как только ученики выполнят ДЗ или вы добавите список класса в разделе{" "}
+            Добавьте первый класс выше, загрузите список в разделе{" "}
             <Link href="/school/students" className="font-semibold text-primary underline">
               Ученики
             </Link>{" "}
-            либо в{" "}
+            либо откройте{" "}
             <Link href="/gradebook" className="font-semibold text-primary underline">
-              Электронном журнале
+              Электронный журнал
             </Link>
             .
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {data.classes.map((cls) => (
-            <Card key={cls.className}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xl">{cls.className}</CardTitle>
-                <CardDescription className="flex items-center gap-1.5">
-                  <Users className="size-3.5" /> {cls.studentsCount} уч.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2 text-xs text-muted-foreground">
-                <div className="flex justify-between">
-                  <span>Средний балл (ФО 10 б.):</span>
-                  <strong className="text-foreground">{cls.avgScore ?? "—"}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span>Качество знаний (≥7 б.):</span>
-                  <strong className="text-foreground">
-                    {cls.qualityPercent === null ? "—" : `${cls.qualityPercent}%`}
-                  </strong>
-                </div>
-                <div className="flex justify-between">
-                  <span>Посещаемость:</span>
-                  <strong className="text-foreground">
-                    {cls.attendanceRate === null ? "—" : `${Math.round(cls.attendanceRate * 100)}%`}
-                  </strong>
-                </div>
-                <div className="flex gap-3 pt-2">
-                  <Link
-                    href={`/school/students?class=${encodeURIComponent(cls.className)}`}
-                    className="font-semibold text-primary underline"
-                  >
-                    Состав класса
-                  </Link>
-                  <Link href="/gradebook" className="font-semibold text-primary underline">
-                    Журнал →
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+          {data.classes.map((cls) => {
+            const plannedTotal = cls.plannedStudentsCount ?? null;
+            const rosterBoys = cls.boysCount ?? 0;
+            const rosterGirls = cls.girlsCount ?? 0;
+            const plannedBoys = cls.plannedBoysCount ?? null;
+            const plannedGirls = cls.plannedGirlsCount ?? null;
+            const subgroups = cls.subgroups ?? [];
+            const rosterSubgroupCounts = cls.rosterSubgroupCounts ?? {};
+
+            const totalDisplay =
+              cls.studentsCount > 0
+                ? plannedTotal && plannedTotal !== cls.studentsCount
+                  ? `${cls.studentsCount} из ${plannedTotal} уч.`
+                  : `${cls.studentsCount} уч.`
+                : plannedTotal !== null
+                  ? `${plannedTotal} уч. (по плану)`
+                  : "0 уч.";
+            const boys = rosterBoys > 0 || rosterGirls > 0 ? rosterBoys : plannedBoys;
+            const girls = rosterBoys > 0 || rosterGirls > 0 ? rosterGirls : plannedGirls;
+
+            return (
+              <Card key={cls.className}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-xl">{cls.className}</CardTitle>
+                  <CardDescription className="flex flex-wrap items-center gap-1.5">
+                    <Users className="size-3.5" /> {totalDisplay}
+                    {(boys !== null || girls !== null) && (
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">
+                        {isKk ? `Ұл ${boys ?? "—"} · Қыз ${girls ?? "—"}` : `М ${boys ?? "—"} · Д ${girls ?? "—"}`}
+                      </span>
+                    )}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs text-muted-foreground">
+                  {subgroups.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pb-1">
+                      {subgroups.map((sg) => {
+                        const actualCount = rosterSubgroupCounts[sg.id];
+                        const countBadge =
+                          actualCount !== undefined
+                            ? actualCount
+                            : sg.count !== null && sg.count !== undefined
+                              ? sg.count
+                              : null;
+                        return (
+                          <Link
+                            key={sg.id}
+                            href={`/gradebook?class=${encodeURIComponent(cls.className)}&subgroup=${encodeURIComponent(sg.id)}`}
+                            className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-foreground hover:border-primary/40 hover:text-primary"
+                          >
+                            {sg.name || formatSubgroupLabel(sg.id, lang)}
+                            {countBadge !== null ? ` (${countBadge})` : ""}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>Средний балл (ФО 10 б.):</span>
+                    <strong className="text-foreground">{cls.avgScore ?? "—"}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Качество знаний (≥7 б.):</span>
+                    <strong className="text-foreground">
+                      {cls.qualityPercent === null ? "—" : `${cls.qualityPercent}%`}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Посещаемость:</span>
+                    <strong className="text-foreground">
+                      {cls.attendanceRate === null ? "—" : `${Math.round(cls.attendanceRate * 100)}%`}
+                    </strong>
+                  </div>
+                  <div className="flex gap-3 pt-2">
+                    <Link
+                      href={`/school/students?class=${encodeURIComponent(cls.className)}`}
+                      className="font-semibold text-primary underline"
+                    >
+                      Состав класса
+                    </Link>
+                    <Link
+                      href={`/gradebook?class=${encodeURIComponent(cls.className)}`}
+                      className="font-semibold text-primary underline"
+                    >
+                      Журнал →
+                    </Link>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
     </main>

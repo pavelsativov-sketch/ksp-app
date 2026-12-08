@@ -344,10 +344,10 @@ function MaterialButton({ kind, ...base }: BaseProps & { kind: Kind }) {
                 setPreview(cached);
                 setOpen(false);
               }}
-              className="mb-3 w-full rounded-md border border-violet-200 bg-violet-50/60 p-2 text-left text-sm hover:bg-violet-50"
+              className="mb-3 w-full rounded-lg border border-primary/30 bg-primary-soft p-2.5 text-left text-sm transition-colors hover:bg-primary-soft-hover"
             >
-              <span className="font-medium text-violet-800">{h.openSaved}</span>
-              <span className="block text-xs text-violet-600/80">{h.openSavedHint}</span>
+              <span className="font-semibold text-primary">{h.openSaved}</span>
+              <span className="block text-xs text-muted-foreground">{h.openSavedHint}</span>
             </button>
           )}
 
@@ -398,7 +398,7 @@ function MaterialButton({ kind, ...base }: BaseProps & { kind: Kind }) {
             )}
 
             {canCombine && (
-              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-violet-50/60 px-3 py-2 text-sm">
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg bg-primary-soft/70 px-3 py-2 text-sm text-foreground">
                 <span>
                   <span className="font-medium">{kind === "worksheet" ? h.combineWorksheet : h.combineFlashcards}</span>
                   <span className="block text-xs text-muted-foreground">{h.combineHint}</span>

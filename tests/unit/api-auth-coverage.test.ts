@@ -29,6 +29,8 @@ const EXPLICIT_NON_SESSION_HANDLERS = new Set([
   "GET src/app/api/quiz/[code]/route.ts",
   // Внутренний вызов продолжения задачи агента (защищён HMAC verifyContinuation)
   "POST src/app/api/agents/task/continue/route.ts",
+  // Публичная проверка PIN-кода личной ссылки ученика (/my/[token], 256-битный токен + IP rate-limit)
+  "POST src/app/api/my/[token]/pin/route.ts",
   // Выведенный из эксплуатации маршрут демо-наполнения (всегда отдаёт 410)
   "POST src/app/api/school/[id]/seed/route.ts",
 ]);
@@ -37,6 +39,8 @@ const AUTH_PATTERNS = [
   /\brequireApiAuth\b/,
   /\bwithApiAuth\b/,
   /\brequireAdmin\b/,
+  /\brequirePlatformModerator\b/,
+  /\brequirePlatformPermission\b/,
   /\badminJson\b/,
   /\bgetCurrentUser\b/,
   /\bauthorize\(/,

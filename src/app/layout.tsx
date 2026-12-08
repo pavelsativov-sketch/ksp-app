@@ -6,8 +6,10 @@ import Image from "next/image";
 import "./globals.css";
 import { isMongoConfigured } from "@/lib/mongo";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdminUserId } from "@/lib/admin/auth";
+import { getPlatformRole, isAdminUserId } from "@/lib/admin/auth";
 import { getUnreadNotificationCount } from "@/lib/notifications";
+import { getUserSchoolContext } from "@/lib/school/active";
+import type { SchoolRole } from "@/lib/school/role-matrix";
 import { logoutAction } from "./actions/auth";
 import { SITE_NAME, SITE_DESCRIPTION, siteUrl } from "@/lib/site";
 import { getDict } from "@/lib/i18n/server";
@@ -19,19 +21,20 @@ import { HeaderScrollEffect } from "@/components/landing/header-scroll";
 import { MarketingChrome } from "@/components/landing/marketing-chrome";
 import { ToastProvider } from "@/components/ui/toast";
 import { FirstRunOnboarding } from "@/components/onboarding/first-run";
+import { SessionExpiryWatcher } from "@/components/auth/session-expiry-watcher";
 import { RegisterSW } from "@/components/pwa/register-sw";
 import { AppShell } from "@/components/app/app-shell";
 import styles from "@/components/landing/site-chrome.module.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin", "cyrillic"], display: "swap" });
-const lora = Lora({ variable: "--font-lora", subsets: ["latin", "cyrillic"], style: ["normal", "italic"], display: "swap" });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin", "cyrillic"], display: "swap" });
+const lora = Lora({ variable: "--font-lora", subsets: ["latin", "cyrillic"], style: ["normal", "italic"], display: "swap", preload: false });
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin", "cyrillic"], display: "swap", preload: false });
 // cyrillic-ext: без него казахские буквы (ә, ғ, қ, ң, ө, ұ, ү, һ) падают в системный шрифт.
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin", "cyrillic", "cyrillic-ext"], display: "swap" });
-const nunito = Nunito({ variable: "--font-nunito", subsets: ["latin", "cyrillic"], display: "swap" });
+const nunito = Nunito({ variable: "--font-nunito", subsets: ["latin", "cyrillic"], display: "swap", preload: false });
 // Выразительный широкий шрифт для крупных заголовков (есть кириллица). В плотных
 // интерфейсах не используется: только лендинг, вход и заставки.
-const unbounded = Unbounded({ variable: "--font-unbounded", subsets: ["latin", "cyrillic", "cyrillic-ext"], weight: ["500", "700", "800"], display: "swap" });
+const unbounded = Unbounded({ variable: "--font-unbounded", subsets: ["latin", "cyrillic", "cyrillic-ext"], weight: ["500", "700", "800"], display: "swap", preload: false });
 // Заголовок и плашки рабочего листа, как на образцах учителя. preload: false — файл
 // шрифта качается только там, где лист открыт, а не на каждой странице.
 const lobster = Lobster({ variable: "--font-lobster", weight: "400", subsets: ["latin", "cyrillic", "cyrillic-ext"], display: "swap", preload: false });
@@ -63,9 +66,15 @@ const logoutClass = styles.logout;
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const configured = isMongoConfigured();
   const user = await getCurrentUser();
-  const [{ locale, t }, unreadNotifications] = await Promise.all([
+  const [{ locale, t }, unreadNotifications, platformRole, schoolContext] = await Promise.all([
     getDict(),
     user && configured ? getUnreadNotificationCount(user.id) : Promise.resolve(0),
+    user && configured ? getPlatformRole(user.id) : Promise.resolve("user" as const),
+    user && configured
+      ? getUserSchoolContext(user.id)
+          .then(({ role, name }) => ({ role, name }))
+          .catch(() => ({ role: null as SchoolRole | null, name: null as string | null }))
+      : Promise.resolve({ role: null as SchoolRole | null, name: null as string | null }),
   ]);
   const authed = user ? <><Link className={navClass} href="/profile">{t.nav.profile}</Link><Link className={navClass} href="/school">{t.school.nav.school}</Link><Link className={navClass} href="/dashboard">{t.nav.plans}</Link><Link className={navClass} href="/kits">{t.nav.kits}</Link><Link className={navClass} href="/templates">{t.nav.templates}</Link><Link className={navClass} href="/textbooks">{t.nav.materials}</Link><form action={logoutAction}><button className={logoutClass} type="submit">{t.nav.logout}</button></form></> : <><Link className={navClass} href="/login">{t.nav.login}</Link><Link className={accountClass} href="/register">{t.nav.register}</Link></>;
 
@@ -152,7 +161,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               <AppShell
                 userName={user.fullName ?? ""}
                 userEmail={user.email}
+                schoolRole={schoolContext.role}
+                schoolName={schoolContext.name}
+                platformRole={platformRole}
                 isAdmin={isAdminUserId(user.id)}
+                isModerator={platformRole === "platform_moderator" || platformRole === "platform_admin"}
                 unreadNotifications={unreadNotifications}
                 account={<>
                   <div className="flex items-center justify-between gap-2 px-1"><LocaleSwitcher locale={locale} /><ThemeToggle /></div>
@@ -169,6 +182,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             ) : null}
           />
           {user && <FirstRunOnboarding />}
+          {user && <SessionExpiryWatcher />}
           <RegisterSW />
         </ToastProvider>
         </LocaleProvider>

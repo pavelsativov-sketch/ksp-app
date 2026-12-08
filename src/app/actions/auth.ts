@@ -8,7 +8,9 @@ import { randomBytes, createHash } from "node:crypto";
 import { MongoServerError, ObjectId } from "mongodb";
 import { getDb, COL } from "@/lib/mongo";
 import { createSession, clearSession, findUserByEmail, hashPassword, invalidateUserSessionCache, verifyPassword } from "@/lib/auth";
+import { clearOs2faCookie } from "@/lib/security/os-totp";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
+import { logSecurityEvent } from "@/lib/security/emergency";
 import { isEmailConfigured, notifyAdmins, renderMektyEmail, sendEmail } from "@/lib/mailer";
 
 const passwordSchema = z.string().min(10, "Пароль должен содержать минимум 10 символов").max(128);
@@ -87,7 +89,10 @@ export async function loginAction(_: AuthFormState, formData: FormData): Promise
     checkRateLimitAsync(`auth:login:${parsed.data.email.toLowerCase()}`, 10, 15 * 60_000),
     checkRateLimitAsync(`auth:login:ip:${ip}`, 30, 15 * 60_000),
   ]);
-  if (!byEmail.ok || !byIp.ok) return { error: "Слишком много попыток. Попробуйте через несколько минут." };
+  if (!byEmail.ok || !byIp.ok) {
+    void logSecurityEvent({ eventType: "auth_login_failed", severity: "warn", endpoint: "loginAction", meta: { reason: "rate_limited" } });
+    return { error: "Слишком много попыток. Попробуйте через несколько минут." };
+  }
   // Возврат на страницу, с которой пользователя отправили логиниться
   // (hidden input next из /login?next=...): только внутренние пути.
   const next = safeNextPath(formData.get("next"));
@@ -95,19 +100,31 @@ export async function loginAction(_: AuthFormState, formData: FormData): Promise
     const user = await findUserByEmail(parsed.data.email);
     if (!user) {
       await verifyPassword(parsed.data.password, DUMMY_PASSWORD_HASH);
+      void logSecurityEvent({ eventType: "auth_login_failed", severity: "warn", endpoint: "loginAction", meta: { reason: "unknown_account" } });
       return { error: "Неверный email или пароль" };
     }
-    if (!(await verifyPassword(parsed.data.password, user.password_hash))) return { error: "Неверный email или пароль" };
+    if (!(await verifyPassword(parsed.data.password, user.password_hash))) {
+      void logSecurityEvent({
+        eventType: "auth_login_failed",
+        severity: "warn",
+        targetUserId: user._id.toString(),
+        endpoint: "loginAction",
+        meta: { reason: "wrong_password" },
+      });
+      return { error: "Неверный email или пароль" };
+    }
     await createSession(user._id.toString(), user.session_version ?? 0, {
       email: user.email,
       fullName: user.full_name,
     });
+    // Обязательное подтверждение по QR-аутентификатору (TOTP) при каждом входе
+    await clearOs2faCookie();
   } catch (error) {
     log.error("loginAction failed", { error: error instanceof Error ? error.message : String(error) });
     return { error: "Не удалось войти. Повторите попытку позже." };
   }
   revalidatePath("/", "layout");
-  redirect(next);
+  redirect(`/auth/2fa?next=${encodeURIComponent(next)}`);
 }
 
 export async function registerAction(_: AuthFormState, formData: FormData): Promise<AuthFormState> {
@@ -130,6 +147,7 @@ export async function registerAction(_: AuthFormState, formData: FormData): Prom
       email: parsed.data.email.toLowerCase(),
       fullName: parsed.data.fullName,
     });
+    await clearOs2faCookie();
   } catch (error) {
     // Сессию для существующего аккаунта не создаём и его существование не подтверждаем.
     if (error instanceof MongoServerError && error.code === 11000) return { info: REGISTER_DUPLICATE_INFO };
@@ -137,7 +155,7 @@ export async function registerAction(_: AuthFormState, formData: FormData): Prom
     return { error: "Не удалось зарегистрироваться. Повторите попытку позже." };
   }
   revalidatePath("/", "layout");
-  redirect("/welcome");
+  redirect(`/auth/2fa?next=${encodeURIComponent("/welcome")}`);
 }
 
 export async function logoutAction() {
@@ -355,11 +373,20 @@ export async function deleteAccountAction(
         await db.collection(COL.agentComputerConfirms).deleteMany({ user_id: user.id }, { session });
 
         // Личный электронный журнал учителя, список учеников (ФИО несовершеннолетних),
-        // сгенерированные характеристики / ИОМ / ВШК и работы СОР/СОЧ.
+        // сгенерированные характеристики / ИОМ / ВШК и работы СОР/СОЧ, ЕНТ/МОДО.
         await db.collection(COL.journalEntries).deleteMany({ owner_id: user.id }, { session });
         await db.collection(COL.journalStudents).deleteMany({ owner_id: user.id }, { session });
         await db.collection(COL.schoolAiDocs).deleteMany({ owner_id: user.id }, { session });
         await db.collection(COL.sorSochWorks).deleteMany({ owner_id: user.id }, { session });
+        await db.collection(COL.entModoWorks).deleteMany({ owner_id: user.id }, { session });
+
+        // Умная аналитика успеваемости: записи с ФИО учеников, личные ссылки,
+        // API-ключи внешних журналов, пороги анализа и 2FA-секрет пользователя.
+        await db.collection(COL.performanceResults).deleteMany({ owner_id: user.id }, { session });
+        await db.collection(COL.performanceStudentLinks).deleteMany({ owner_id: user.id }, { session });
+        await db.collection(COL.performanceApiKeys).deleteMany({ owner_id: user.id }, { session });
+        await db.collection(COL.performanceSettings).deleteMany({ _id: user.id as unknown as ObjectId }, { session });
+        await db.collection(COL.osTwoFactor).deleteMany({ user_id: user.id }, { session });
 
         // Учеников школы намеренно НЕ удаляем: в StudentDoc полей owner_id
         // нет, такие записи — собственность школы, а не учителя.
@@ -369,6 +396,14 @@ export async function deleteAccountAction(
     } finally {
       await session.endSession();
     }
+    void logSecurityEvent({
+      eventType: "account_deleted",
+      severity: "info",
+      actorId: user.id,
+      targetUserId: user.id,
+      endpoint: "deleteAccountAction",
+      meta: { cascadePerformanceCleaned: true },
+    });
     await import("@/lib/workspace/runtime")
       .then(({ deleteAccountWorkspaceSandbox }) => deleteAccountWorkspaceSandbox(user.id))
       .catch(() => log.warn("Не удалось удалить Linux-среду удалённого аккаунта", { userId: user.id }));

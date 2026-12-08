@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   MessageSquare, FolderKanban, FolderOpen, Monitor, Bot, Settings, MoreHorizontal,
-  BarChart3, UserCheck, Compass, Users, FileText, Link2, GraduationCap,
+  BarChart3, UserCheck, Compass, Users, FileText, Link2, GraduationCap, ShieldAlert,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useOsShellStore } from "@/lib/store/os-shell";
@@ -59,6 +59,7 @@ export const MORE_SECTIONS: { key: string; label: string; icon: LucideIcon; href
   { key: "characteristics", label: "Характеристики", icon: UserCheck, href: "/school/characteristics", color: "#f472b6" },
   { key: "homeroom", label: "Классное руководство", icon: Users, href: "/school/homeroom", color: "#fbbf24" },
   { key: "iom", label: "Маршруты ИОМ", icon: Compass, href: "/school/iom", color: "#a78bfa" },
+  { key: "safety", label: "Безопасность AI", icon: ShieldAlert, href: "/school/safety", color: "#ef4444" },
   { key: "connectors", label: "Подключения", icon: Link2, href: "/school/connectors", color: "#38bdf8" },
 ];
 

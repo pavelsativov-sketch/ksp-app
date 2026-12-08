@@ -6,11 +6,11 @@ import { ObjectId } from "mongodb";
 import { cache } from "react";
 import { getDb, COL } from "@/lib/mongo";
 import { mongoRequestState } from "@/lib/mongo-request-context";
+import { SESSION_MAX_AGE_JWT, SESSION_MAX_AGE_SECONDS } from "@/lib/session-token";
 
 const COOKIE_NAME = "ksp_session";
-// Keep sessions short-lived and validate their version against the user record,
-// so password changes revoke other sessions immediately.
-const SESSION_HOURS = 12;
+// Keep sessions short-lived (2.5 hours) and validate their version against the user record,
+// so password changes revoke other sessions immediately and users re-authenticate with QR 2FA.
 const DEV_SECRET = "ksp-app-development-secret-only";
 
 export interface SessionUser {
@@ -33,6 +33,8 @@ export interface UserDoc {
   subjects_taught?: string[];
   grades_taught?: number[];
   onboarded_at?: Date | null;
+  /** Платформенная роль (platform_admin задаётся исключительно через ADMIN_USER_IDS). */
+  platform_role?: "user" | "platform_moderator";
 }
 
 function secret(): Uint8Array {
@@ -89,7 +91,7 @@ export async function createSession(
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime(`${SESSION_HOURS}h`)
+    .setExpirationTime(SESSION_MAX_AGE_JWT)
     .sign(secret());
   const store = await cookies();
   store.set(COOKIE_NAME, token, {
@@ -98,7 +100,7 @@ export async function createSession(
     secure: process.env.NODE_ENV === "production",
     priority: "high",
     path: "/",
-    maxAge: SESSION_HOURS * 60 * 60,
+    maxAge: SESSION_MAX_AGE_SECONDS,
   });
 }
 
@@ -107,6 +109,11 @@ export async function clearSession(): Promise<void> {
   const token = store.get?.(COOKIE_NAME)?.value;
   if (token) verifiedSessionCache.delete(token);
   store.delete(COOKIE_NAME);
+  try {
+    store.delete("mekty_os_2fa");
+  } catch {
+    /* ignore */
+  }
 }
 
 /**
@@ -123,7 +130,7 @@ export async function readSessionSubject(token: string | undefined): Promise<str
   try {
     const { payload } = await jwtVerify(token, secret(), {
       algorithms: ["HS256"],
-      maxTokenAge: "12h",
+      maxTokenAge: SESSION_MAX_AGE_JWT,
     });
     if (!payload.sub || !/^[0-9a-f]{24}$/i.test(payload.sub)) return null;
     return payload.sub;
@@ -152,7 +159,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     try {
       const { payload } = await jwtVerify(token, secret(), {
         algorithms: ["HS256"],
-        maxTokenAge: "12h",
+        maxTokenAge: SESSION_MAX_AGE_JWT,
       });
       if (!payload.sub || !/^[0-9a-f]{24}$/i.test(payload.sub)) result = null;
       else {

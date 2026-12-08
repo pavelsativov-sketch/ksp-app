@@ -121,3 +121,72 @@ export function SubscriptionForm({ userId, email, isPro }: { userId: string; ema
     {message}{dialog}
   </>;
 }
+
+/** Аварийные действия по конкретному пользователю (Шаг 4): сброс сессий, отзыв ключей и ссылок учеников. */
+export function UserEmergencyActions({ userId, email }: { userId: string; email: string }) {
+  const { ask, dialog, message } = useConfirmedPost();
+  const [reason, setReason] = useState("Реагирование на инцидент безопасности");
+  const url = "/api/admin/security/emergency";
+  const cleanReason = () => (reason.trim().length >= 3 ? reason.trim() : "Реагирование на инцидент безопасности");
+
+  return (
+    <div className="space-y-3">
+      <label className={s.field}>
+        Причина для журнала безопасности
+        <input
+          type="text"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={240}
+          className={`${s.input} w-full`}
+        />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={() =>
+            ask({
+              summary: `${email}: принудительно завершить все активные сессии (сброс session_version).`,
+              url,
+              body: { action: "revoke_sessions", targetUserId: userId, reason: cleanReason() },
+              destructive: true,
+            })
+          }
+        >
+          Сбросить все сессии
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={() =>
+            ask({
+              summary: `${email}: отозвать все API-ключи внешних электронных журналов.`,
+              url,
+              body: { action: "revoke_api_keys", targetUserId: userId, reason: cleanReason() },
+              destructive: true,
+            })
+          }
+        >
+          Отозвать все API-ключи
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={() =>
+            ask({
+              summary: `${email}: мгновенно закрыть все личные ссылки учеников (/my/…).`,
+              url,
+              body: { action: "revoke_student_links", targetUserId: userId, reason: cleanReason() },
+              destructive: true,
+            })
+          }
+        >
+          Закрыть все ссылки учеников
+        </Button>
+      </div>
+      {message}
+      {dialog}
+    </div>
+  );
+}

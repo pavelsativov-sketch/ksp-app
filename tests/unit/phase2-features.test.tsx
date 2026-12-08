@@ -15,7 +15,7 @@ import { buildGroupWorkDocx } from "@/lib/handouts/group-work-docx";
 import { buildOfficialMarkdownDocx } from "@/lib/export/markdown-docx";
 import { buildSorSochDocx, type SorSochWork } from "@/lib/ai/sor-soch-generator";
 import { parseKtpRows } from "@/lib/ktp-import";
-import { getSessionSecretBytes, SESSION_COOKIE_NAME } from "@/lib/session-token";
+import { getSessionSecretBytes, OS_2FA_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/session-token";
 import { proxy } from "@/proxy";
 
 describe("Math & Science formula renderer", () => {
@@ -230,8 +230,21 @@ describe("Next.js 16 proxy.ts route guard", () => {
         .setExpirationTime("2h")
         .sign(getSessionSecretBytes());
 
-      const authedReq = new NextRequest("http://localhost:3000/gradebook", {
+      const no2faReq = new NextRequest("http://localhost:3000/gradebook", {
         headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      });
+      const no2faRes = await proxy(no2faReq);
+      expect(no2faRes.status).toBe(307);
+      expect(no2faRes.headers.get("location")).toContain("/auth/2fa?next=%2Fgradebook");
+
+      const twoFaToken = await new SignJWT({ sub: "507f1f77bcf86cd799439011", scope: "os-2fa" })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuedAt()
+        .setExpirationTime("2h")
+        .sign(getSessionSecretBytes());
+
+      const authedReq = new NextRequest("http://localhost:3000/gradebook", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}; ${OS_2FA_COOKIE_NAME}=${twoFaToken}` },
       });
       const authedRes = await proxy(authedReq);
       expect(authedRes.status).toBe(200);

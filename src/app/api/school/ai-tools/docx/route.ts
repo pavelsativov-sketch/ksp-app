@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withApiAuth, parseJsonBody } from "@/lib/api-handler";
 import { getActiveSchool } from "@/lib/school/active";
+import { isStudentOnlyUser } from "@/lib/school-permissions";
 import { buildOfficialMarkdownDocx } from "@/lib/export/markdown-docx";
 
 export const runtime = "nodejs";
@@ -19,6 +20,12 @@ export const POST = withApiAuth(
     errorMessage: "Не удалось сформировать файл Word",
   },
   async ({ req, user }) => {
+    if (await isStudentOnlyUser(user.id)) {
+      return NextResponse.json(
+        { error: "Доступ запрещён: экспорт школьных документов недоступен роли «Ученик»." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const parsed = await parseJsonBody(req, bodySchema);
     if (parsed.error) return parsed.error;
 

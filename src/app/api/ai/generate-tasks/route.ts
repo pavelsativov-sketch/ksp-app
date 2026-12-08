@@ -5,6 +5,7 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { interactiveTaskSchema } from "@/lib/validation/ksp";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
+import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 const bodySchema = z.object({
   topic: z.string().trim().min(1).max(2_000),
@@ -46,6 +47,18 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  const guard = await guardAiRequest({
+    userId: auth.user.id,
+    text: [
+      parsed.data.subject,
+      parsed.data.topic,
+      parsed.data.baseTask ? JSON.stringify(parsed.data.baseTask).slice(0, 1000) : null,
+    ].filter(Boolean).join("\n"),
+    endpoint: "/api/ai/generate-tasks",
+    lang: parsed.data.language === "kz" ? "kk" : "ru",
+  });
+  if (!guard.allowed) return guardErrorResponse(guard);
 
   // Генерация заданий — вспомогательная AI-операция: тоже под тарифной квотой,
   // иначе лимит КСП обходится через неё.

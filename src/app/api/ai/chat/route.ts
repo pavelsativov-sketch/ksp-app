@@ -5,6 +5,8 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
 import { executeWithFallback } from "@/lib/ai/providers";
+import { analyzeOutputSafety, guardAiRequest, guardErrorResponse, recordOutputFilteredIncident } from "@/lib/ai/guard";
+import { hardenSystemPrompt, type GuardActorRole } from "@/lib/ai/safety-prompts";
 
 const bodySchema = z.object({
   question: z.string().trim().min(2).max(2000),
@@ -32,12 +34,16 @@ const bodySchema = z.object({
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-function buildPrompt(data: z.infer<typeof bodySchema>): { system: string; user: string } {
-  const lang = data.planContext?.language === "kz" ? "kz" : "ru";
-  const system =
-    lang === "kz"
+function buildPrompt(
+  data: z.infer<typeof bodySchema>,
+  role?: GuardActorRole,
+): { system: string; user: string; lang: "ru" | "kk" } {
+  const lang = data.planContext?.language === "kz" ? "kk" : "ru";
+  const baseSystem =
+    lang === "kk"
       ? "Сен қазақстандық мұғалімнің көмекшісісің. Қысқа, нақты жауап бер. ҚМЖ тақырыбы бойынша кеңес бер, бірақ бүкіл жоспарды қайта жасама. Қазақ тілінде жауап бер."
       : "Ты помощник учителя Казахстана по КСП. Отвечай кратко и по делу — совет, подсказка, улучшение формулировки. НЕ перегенерируй весь план целиком, помоги точечно.";
+  const system = hardenSystemPrompt(baseSystem, { lang, role, domain: "ksp" });
 
   const ctx = data.planContext;
   const snapshot = ctx?.content ? JSON.stringify(ctx.content).slice(0, 4000) : "";
@@ -54,7 +60,7 @@ function buildPrompt(data: z.infer<typeof bodySchema>): { system: string; user: 
   ]
     .filter(Boolean)
     .join("\n\n");
-  return { system, user };
+  return { system, user, lang };
 }
 
 export async function POST(request: Request) {
@@ -77,13 +83,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error.issues.map((i) => i.message).join(", ") }, { status: 400 });
   }
 
+  const guardLang = parsed.data.planContext?.language === "kz" ? "kk" : "ru";
+  const userHistory = (parsed.data.history ?? [])
+    .filter((m) => m.role === "user")
+    .slice(-4)
+    .map((m) => m.content);
+  const guard = await guardAiRequest({
+    userId: auth.user.id,
+    text: parsed.data.question,
+    history: userHistory,
+    endpoint: "/api/ai/chat",
+    lang: guardLang,
+  });
+  if (!guard.allowed) return guardErrorResponse(guard);
+
   // Чат — assist-квота (не generation), чтобы не тратить слоты КСП на вопросы
   const quota = await reserveQuotaOrResponse(auth.user, "assist");
   if (!quota.ok) return quota.response;
 
   try {
-    const { system, user } = buildPrompt(parsed.data);
-    const answer = await executeWithFallback("enhance", async (client, model) => {
+    const { system, user, lang } = buildPrompt(parsed.data, guard.role);
+    const rawAnswer = await executeWithFallback("enhance", async (client, model) => {
       const res = await client.chat.completions.create({
         model,
         messages: [
@@ -97,6 +117,18 @@ export async function POST(request: Request) {
       if (!text) throw new Error("Пустой ответ модели");
       return text;
     });
+
+    const outCheck = analyzeOutputSafety(rawAnswer, lang);
+    if (!outCheck.safe) {
+      void recordOutputFilteredIncident({
+        userId: auth.user.id,
+        schoolIds: guard.schoolIds,
+        role: guard.role,
+        endpoint: "/api/ai/chat",
+        reason: outCheck.reason ?? "filtered",
+      });
+    }
+    const answer = outCheck.sanitized;
 
     await quota.reservation.finalize(true);
     return NextResponse.json({ answer, quota: { remaining: quota.reservation.remaining } });

@@ -267,7 +267,6 @@ export function PlanView({
             type="button"
             size="lg"
             onClick={() => setQuizOpen(true)}
-            className="bg-foreground hover:bg-foreground"
           >
             <Sparkles className="w-5 h-5" />
             {L.quizBtn(totalTasks)}

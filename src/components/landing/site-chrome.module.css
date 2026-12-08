@@ -269,16 +269,21 @@
 @media (max-width: 599px) {
   .headerInner,
   .footerInner {
-    padding-inline: 16px;
-    gap: 16px;
+    padding-inline: 12px;
+    gap: 8px;
   }
 
   .brand {
-    gap: 10px;
+    gap: 8px;
+    min-width: 0;
   }
 
   .brandName {
-    font-size: 24px;
+    font-size: 20px;
+  }
+
+  .tagline {
+    display: none;
   }
 
   .footerInner {
@@ -422,9 +427,9 @@
 }
 
 /* ---------- Главное меню сайта: не ломается на ноутбуках ---------- */
-/* После входа в меню 7–8 пунктов: на ширине 1024–1239 px они уезжали за край.
-   Раньше бургер включался только ниже 1024 px. */
-@media (max-width: 1239px) {
+/* После входа в меню 9 пунктов + переключатели темы и языка (~1348 px).
+   Ниже 1360 px включаем компактное бургер-меню, чтобы на 1280 px не было горизонтального переполнения. */
+@media (max-width: 1360px) {
   .desktopNav {
     display: none;
   }

@@ -1,6 +1,7 @@
 import "server-only";
 import { ObjectId } from "mongodb";
-import { getClient, getDb, COL } from "@/lib/mongo";
+import { getClient, getDb, isMongoConfigured, COL } from "@/lib/mongo";
+import { getPlatformRole } from "@/lib/admin/auth";
 import { getSchoolClasses, requireSchoolAccess, type SchoolMemberDoc } from "@/lib/school";
 import {
   hasSchoolPermission,
@@ -177,6 +178,7 @@ export async function changeSchoolMemberRole(
   targetUserId: string,
   nextRole: Exclude<SchoolRole, "director">,
   grantedPermissions: SchoolPermission[] = [],
+  studentLink?: { class_name?: string; student_key?: string },
 ): Promise<void> {
   await requireSchoolPermission(actorId, schoolId, "school:members:manage");
   if (actorId === targetUserId) throw new Error("Access denied: self-role changes are forbidden");
@@ -190,9 +192,21 @@ export async function changeSchoolMemberRole(
       const filter = { school_id: schoolId, user_id: targetUserId };
       const target = await db.collection<SchoolMemberDoc>(COL.schoolMembers).findOne(filter, { session });
       if (!target || target.role === "director") throw new Error("Member not found or role is protected");
+      const setPatch: Record<string, unknown> = {
+        role: nextRole,
+        granted_permissions: permissions,
+        updated_at: new Date(),
+      };
+      if (nextRole === "student") {
+        if (studentLink?.class_name !== undefined) setPatch.class_name = studentLink.class_name.trim() || undefined;
+        if (studentLink?.student_key !== undefined) setPatch.student_key = studentLink.student_key.trim() || undefined;
+      } else {
+        setPatch.class_name = undefined;
+        setPatch.student_key = undefined;
+      }
       const updated = await db.collection<SchoolMemberDoc>(COL.schoolMembers).updateOne(
         filter,
-        { $set: { role: nextRole, granted_permissions: permissions, updated_at: new Date() } },
+        { $set: setPatch },
         { session },
       );
       if (updated.matchedCount !== 1) throw new Error("Member role update failed");
@@ -249,4 +263,23 @@ export async function removeSchoolMember(actorId: string, schoolId: string, targ
 
 export function schoolRoleForMember(member: SchoolMemberDoc): SchoolRole {
   return member.role;
+}
+
+/**
+ * Возвращает true, если пользователь состоит в школах исключительно в роли student
+ * и не обладает повышенными платформенными правами (модератор / администратор).
+ */
+export async function isStudentOnlyUser(userId: string): Promise<boolean> {
+  if (!isMongoConfigured()) return false;
+  const platformRole = await getPlatformRole(userId);
+  if (platformRole === "platform_admin" || platformRole === "platform_moderator") {
+    return false;
+  }
+  const db = await getDb();
+  const collection = db.collection<SchoolMemberDoc>(COL.schoolMembers);
+  if (typeof collection.find !== "function") return false;
+  const memberships = await collection
+    .find({ user_id: userId }, { projection: { role: 1 } })
+    .toArray();
+  return memberships.length > 0 && memberships.every((item) => item.role === "student");
 }

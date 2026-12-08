@@ -15,30 +15,50 @@ import {
   WidthType,
 } from "docx";
 import { COL, getDb, toObjectId } from "@/lib/mongo";
+import { getServerCache } from "@/lib/perf/ttl-cache";
 import { getVisibleSchoolClassNames } from "@/lib/school-permissions";
 import type { AssignmentDoc, AttemptDoc } from "@/lib/assignments";
+import type { ClassSubgroup, SubgroupMode, TeacherClassDoc } from "@/lib/classes";
+import {
+  formatGenderShort,
+  formatSubgroupLabel,
+  type StudentGender,
+} from "@/lib/bilimclass-sync";
 import { escapeCsvValue } from "@/lib/gradebook";
 
-export type AttendanceStatus = "excused" | "unexcused" | "sick";
+export type AttendanceStatus = "present" | "excused" | "unexcused" | "sick";
 
-export const ATTENDANCE_CODES: Record<AttendanceStatus, { ru: string; kz: string; fullRu: string; fullKz: string }> = {
+export const ATTENDANCE_CODES: Record<
+  AttendanceStatus,
+  { ru: string; kz: string; fullRu: string; fullKz: string; bilim: string }
+> = {
+  present: {
+    ru: "✓",
+    kz: "✓",
+    fullRu: "Присутствует",
+    fullKz: "Қатысты",
+    bilim: "",
+  },
   excused: {
     ru: "УП",
     kz: "ДС",
     fullRu: "Уважительная причина",
     fullKz: "Дәлелді себеп",
+    bilim: "П",
   },
   unexcused: {
     ru: "НП",
     kz: "ДЖ",
     fullRu: "Неуважительная причина",
     fullKz: "Дәлелсіз себеп",
+    bilim: "Н",
   },
   sick: {
     ru: "Б",
     kz: "А",
     fullRu: "По болезни",
     fullKz: "Ауруына байланысты",
+    bilim: "Б",
   },
 };
 
@@ -49,6 +69,8 @@ export interface JournalStudentDoc {
   full_name: string;
   normalized_name: string;
   class_name: string;
+  gender?: StudentGender;
+  subgroup?: string | null;
   source: "homework" | "manual" | "school";
   created_at: Date;
   updated_at: Date;
@@ -67,6 +89,8 @@ export interface JournalEntryDoc {
   attendance: AttendanceStatus | null;
   note?: string;
   assignment_id?: string | null;
+  /** Когда запись была продублирована в BilimClass (сбрасывается при редактировании). */
+  bilimclass_synced_at?: Date | null;
   updated_at: Date;
 }
 
@@ -74,10 +98,13 @@ export interface JournalStudentView {
   id: string;
   fullName: string;
   className: string;
+  gender?: StudentGender;
+  subgroup?: string | null;
   source: "homework" | "manual" | "school";
   averageScore: number | null;
   scoresCount: number;
   qualityPercent: number | null;
+  presentCount?: number;
   excusedCount: number;
   unexcusedCount: number;
   sickCount: number;
@@ -91,6 +118,22 @@ export interface JournalEntryView {
   attendance: AttendanceStatus | null;
   note?: string;
   assignmentId?: string | null;
+  bilimclassSyncedAt?: string | null;
+}
+
+export interface JournalClassMeta {
+  classId: string | null;
+  className: string;
+  grade: number | null;
+  plannedStudentsCount: number | null;
+  plannedBoysCount: number | null;
+  plannedGirlsCount: number | null;
+  subgroupMode: SubgroupMode;
+  subgroups: ClassSubgroup[];
+  rosterCount: number;
+  rosterBoysCount: number;
+  rosterGirlsCount: number;
+  rosterSubgroupCounts: Record<string, number>;
 }
 
 export interface HomeworkAssignmentOption {
@@ -105,6 +148,7 @@ export interface HomeworkAssignmentOption {
 export interface JournalState {
   students: JournalStudentView[];
   classes: string[];
+  classMeta?: Record<string, JournalClassMeta>;
   subjects: string[];
   dates: string[];
   entries: JournalEntryView[];
@@ -131,6 +175,16 @@ export function cleanSubjectName(raw: string | null | undefined): string {
   return trimmed || "Общий предмет";
 }
 
+export function cleanSubgroupValue(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? "").trim().replace(/\s+/g, " ").slice(0, 24);
+  return trimmed || null;
+}
+
+export function cleanGenderValue(raw: string | null | undefined): StudentGender {
+  if (raw === "M" || raw === "F") return raw;
+  return null;
+}
+
 /**
  * Перевод результата ДЗ в 10-балльную шкалу ФО РК (минимум 1, максимум 10 баллов).
  * Если ученик набрал 0 из N, ставится 1 балл (в 10-балльной шкале ФО диапазон 1–10).
@@ -153,13 +207,13 @@ export function makeEntryId(ownerId: string, studentId: string, subject: string,
 async function loadVisibleSchoolStudents(
   userId: string,
   schoolId: string,
-): Promise<{ full_name?: string; class_name?: string }[]> {
+): Promise<{ full_name?: string; class_name?: string; gender?: "M" | "F"; subgroup?: string | null }[]> {
   try {
     const classNames = await getVisibleSchoolClassNames(userId, schoolId);
     if (classNames.length === 0) return [];
     const db = await getDb();
     return await db
-      .collection<{ full_name?: string; class_name?: string }>(COL.students)
+      .collection<{ full_name?: string; class_name?: string; gender?: "M" | "F"; subgroup?: string | null }>(COL.students)
       .find({ school_id: schoolId, class_name: { $in: classNames } })
       .limit(1000)
       .toArray();
@@ -202,7 +256,14 @@ export async function syncRosterFromHomework(
 
   const candidates = new Map<
     string,
-    { fullName: string; normalizedName: string; className: string; source: "homework" | "school" }
+    {
+      fullName: string;
+      normalizedName: string;
+      className: string;
+      gender: StudentGender;
+      subgroup: string | null;
+      source: "homework" | "school";
+    }
   >();
 
   for (const attempt of attempts) {
@@ -217,7 +278,14 @@ export async function syncRosterFromHomework(
     );
     const key = `${className.toLowerCase()}::${normalizedName}`;
     if (!candidates.has(key)) {
-      candidates.set(key, { fullName, normalizedName, className, source: "homework" });
+      candidates.set(key, {
+        fullName,
+        normalizedName,
+        className,
+        gender: null,
+        subgroup: null,
+        source: "homework",
+      });
     }
   }
 
@@ -228,7 +296,14 @@ export async function syncRosterFromHomework(
     const className = cleanClassName(st.class_name, null);
     const key = `${className.toLowerCase()}::${normalizedName}`;
     if (!candidates.has(key)) {
-      candidates.set(key, { fullName, normalizedName, className, source: "school" });
+      candidates.set(key, {
+        fullName,
+        normalizedName,
+        className,
+        gender: cleanGenderValue(st.gender),
+        subgroup: cleanSubgroupValue(st.subgroup),
+        source: "school",
+      });
     }
   }
 
@@ -248,6 +323,8 @@ export async function syncRosterFromHomework(
           full_name: item.fullName,
           normalized_name: item.normalizedName,
           class_name: item.className,
+          gender: item.gender,
+          subgroup: item.subgroup,
           source: item.source,
           created_at: now,
           updated_at: now,
@@ -262,33 +339,73 @@ export async function syncRosterFromHomework(
   return { added, total };
 }
 
-/** Ручное добавление одного или списка учеников (ФИО построчно) в указанный класс. */
+export interface AddJournalStudentItem {
+  fullName: string;
+  gender?: StudentGender;
+  subgroup?: string | null;
+}
+
+/** Ручное добавление одного или списка учеников (ФИО + опционально пол и подгруппа) в указанный класс. */
 export async function addJournalStudents(
   ownerId: string,
-  input: { className: string; names: string[]; schoolId?: string | null },
+  input: {
+    className: string;
+    names?: string[];
+    students?: AddJournalStudentItem[];
+    defaultGender?: StudentGender;
+    defaultSubgroup?: string | null;
+    schoolId?: string | null;
+  },
 ): Promise<{ added: number }> {
   const db = await getDb();
   const studentsCol = db.collection<JournalStudentDoc>(COL.journalStudents);
   const className = cleanClassName(input.className);
+  const defaultGender = cleanGenderValue(input.defaultGender);
+  const defaultSubgroup = cleanSubgroupValue(input.defaultSubgroup);
   const now = new Date();
   let added = 0;
 
-  for (const raw of input.names.slice(0, 80)) {
-    const fullName = cleanStudentDisplayName(raw.replace(/^\s*\d+[.)]\s*/, ""));
+  const items: AddJournalStudentItem[] =
+    input.students && input.students.length > 0
+      ? input.students
+      : (input.names ?? []).map((raw) => ({ fullName: raw }));
+
+  for (const item of items.slice(0, 80)) {
+    const fullName = cleanStudentDisplayName(item.fullName.replace(/^\s*\d+[.)]\s*/, ""));
     if (fullName.length < 2) continue;
     const normalizedName = normalizeStudentName(fullName);
+    const gender = cleanGenderValue(item.gender ?? defaultGender);
+    const subgroup = cleanSubgroupValue(item.subgroup ?? defaultSubgroup);
+
+    const setFields: Partial<JournalStudentDoc> = {
+      full_name: fullName,
+      updated_at: now,
+    };
+    const setOnInsertFields: Partial<JournalStudentDoc> = {
+      owner_id: ownerId,
+      school_id: input.schoolId ?? null,
+      normalized_name: normalizedName,
+      class_name: className,
+      source: "manual",
+      created_at: now,
+    };
+
+    if (gender !== null) {
+      setFields.gender = gender;
+    } else {
+      setOnInsertFields.gender = null;
+    }
+    if (subgroup !== null) {
+      setFields.subgroup = subgroup;
+    } else {
+      setOnInsertFields.subgroup = null;
+    }
+
     const res = await studentsCol.updateOne(
       { owner_id: ownerId, class_name: className, normalized_name: normalizedName },
       {
-        $set: { full_name: fullName, updated_at: now },
-        $setOnInsert: {
-          owner_id: ownerId,
-          school_id: input.schoolId ?? null,
-          normalized_name: normalizedName,
-          class_name: className,
-          source: "manual",
-          created_at: now,
-        },
+        $set: setFields,
+        $setOnInsert: setOnInsertFields,
       },
       { upsert: true },
     );
@@ -298,12 +415,21 @@ export async function addJournalStudents(
       await db.collection(COL.students).updateOne(
         { school_id: input.schoolId, full_name: fullName, class_name: className },
         {
+          ...(gender !== null || subgroup !== null
+            ? {
+                $set: {
+                  ...(gender !== null ? { gender } : {}),
+                  ...(subgroup !== null ? { subgroup } : {}),
+                },
+              }
+            : {}),
           $setOnInsert: {
             school_id: input.schoolId,
             full_name: fullName,
             class_name: className,
             class_grade: Number.isFinite(parsedGrade) && parsedGrade >= 1 && parsedGrade <= 12 ? parsedGrade : 7,
-            gender: "M",
+            gender: gender ?? "M",
+            subgroup,
             status: "active",
             created_at: now,
           },
@@ -313,6 +439,145 @@ export async function addJournalStudents(
     }
   }
   return { added };
+}
+
+/** Обновление карточки ученика в электронном журнале (ФИО, класс, пол, подгруппа). */
+export async function updateJournalStudent(
+  ownerId: string,
+  studentId: string,
+  patch: {
+    fullName?: string;
+    className?: string;
+    gender?: StudentGender;
+    subgroup?: string | null;
+  },
+): Promise<boolean> {
+  const oid = toObjectId(studentId);
+  if (!oid) throw new Error("Некорректный идентификатор ученика");
+
+  const db = await getDb();
+  const studentsCol = db.collection<JournalStudentDoc>(COL.journalStudents);
+  const existing = await studentsCol.findOne({ _id: oid, owner_id: ownerId });
+  if (!existing) return false;
+
+  const nextName = patch.fullName !== undefined ? cleanStudentDisplayName(patch.fullName) : existing.full_name;
+  if (nextName.length < 2) throw new Error("Укажите ФИО ученика (минимум 2 символа)");
+  const nextNormalized = normalizeStudentName(nextName);
+  const nextClass = patch.className !== undefined ? cleanClassName(patch.className) : existing.class_name;
+  const nextGender = patch.gender !== undefined ? cleanGenderValue(patch.gender) : (existing.gender ?? null);
+  const nextSubgroup = patch.subgroup !== undefined ? cleanSubgroupValue(patch.subgroup) : (existing.subgroup ?? null);
+
+  try {
+    await studentsCol.updateOne(
+      { _id: oid, owner_id: ownerId },
+      {
+        $set: {
+          full_name: nextName,
+          normalized_name: nextNormalized,
+          class_name: nextClass,
+          gender: nextGender,
+          subgroup: nextSubgroup,
+          updated_at: new Date(),
+        },
+      },
+    );
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) {
+      throw new Error("Ученик с таким ФИО уже есть в этом классе.");
+    }
+    throw err;
+  }
+
+  if (nextClass !== existing.class_name) {
+    await db
+      .collection<JournalEntryDoc>(COL.journalEntries)
+      .updateMany({ owner_id: ownerId, student_id: studentId }, { $set: { class_name: nextClass } });
+  }
+  return true;
+}
+
+/**
+ * Автоматическое деление учеников класса на подгруппы:
+ *  - "alphabetical": первая половина по алфавиту → «1», вторая → «2»;
+ *  - "gender": мальчики → «boys», девочки → «girls»;
+ *  - "balanced": равномерное распределение мальчиков и девочек между «1» и «2».
+ */
+export async function splitClassSubgroups(
+  ownerId: string,
+  input: { className: string; mode: "alphabetical" | "gender" | "balanced" },
+): Promise<{ updated: number; counts: Record<string, number> }> {
+  const className = cleanClassName(input.className);
+  const db = await getDb();
+  const studentsCol = db.collection<JournalStudentDoc>(COL.journalStudents);
+  const roster = await studentsCol
+    .find({ owner_id: ownerId, class_name: className })
+    .sort({ full_name: 1 })
+    .limit(200)
+    .toArray();
+
+  if (roster.length === 0) return { updated: 0, counts: {} };
+
+  const assignments = new Map<string, string | null>();
+  if (input.mode === "alphabetical") {
+    const half = Math.ceil(roster.length / 2);
+    roster.forEach((st, idx) => {
+      assignments.set(st._id!.toHexString(), idx < half ? "1" : "2");
+    });
+  } else if (input.mode === "gender") {
+    roster.forEach((st) => {
+      const sg = st.gender === "M" ? "boys" : st.gender === "F" ? "girls" : null;
+      assignments.set(st._id!.toHexString(), sg);
+    });
+  } else {
+    const boys = roster.filter((s) => s.gender === "M");
+    const girls = roster.filter((s) => s.gender === "F");
+    const unknown = roster.filter((s) => s.gender !== "M" && s.gender !== "F");
+    let toggle = 0;
+    for (const bucket of [boys, girls, unknown]) {
+      for (const st of bucket) {
+        assignments.set(st._id!.toHexString(), toggle % 2 === 0 ? "1" : "2");
+        toggle += 1;
+      }
+    }
+  }
+
+  const now = new Date();
+  const counts: Record<string, number> = {};
+  let updated = 0;
+
+  for (const st of roster) {
+    const id = st._id!.toHexString();
+    const subgroup = assignments.get(id) ?? null;
+    if (subgroup) counts[subgroup] = (counts[subgroup] ?? 0) + 1;
+    await studentsCol.updateOne(
+      { _id: st._id!, owner_id: ownerId },
+      { $set: { subgroup, updated_at: now } },
+    );
+    updated += 1;
+  }
+
+  if (COL.classes) {
+    const subgroupMode: SubgroupMode = input.mode === "gender" ? "gender" : "numbered";
+    const subgroups: ClassSubgroup[] =
+      subgroupMode === "gender"
+        ? [
+            { id: "boys", name: "Мальчики", count: counts.boys ?? 0 },
+            { id: "girls", name: "Девочки", count: counts.girls ?? 0 },
+          ]
+        : [
+            { id: "1", name: "1 подгруппа", count: counts["1"] ?? 0 },
+            { id: "2", name: "2 подгруппа", count: counts["2"] ?? 0 },
+          ];
+    await db
+      .collection<TeacherClassDoc>(COL.classes)
+      .updateOne(
+        { owner_id: ownerId, name: className },
+        { $set: { subgroup_mode: subgroupMode, subgroups, updated_at: now } },
+      )
+      .catch(() => {});
+  }
+
+  return { updated, counts };
 }
 
 export async function deleteJournalStudent(ownerId: string, studentId: string): Promise<boolean> {
@@ -336,7 +601,7 @@ export async function deleteJournalStudent(ownerId: string, studentId: string): 
 /**
  * Запись в ячейку электронного журнала:
  *  - либо балл 1..10 (score),
- *  - либо отметка посещаемости ("excused" | "unexcused" | "sick"),
+ *  - либо отметка посещаемости ("present" | "excused" | "unexcused" | "sick"),
  *  - либо очистка ячейки (score = null && attendance = null).
  */
 export async function setJournalCell(
@@ -368,6 +633,7 @@ export async function setJournalCell(
 
   const hasScore = typeof input.score === "number" && Number.isFinite(input.score);
   const hasAttendance =
+    input.attendance === "present" ||
     input.attendance === "excused" ||
     input.attendance === "unexcused" ||
     input.attendance === "sick";
@@ -411,6 +677,7 @@ export async function setJournalCell(
         score: hasScore ? input.score! : null,
         attendance: hasScore ? null : (input.attendance ?? null),
         ...(input.note !== undefined ? { note: input.note.slice(0, 200) } : {}),
+        bilimclass_synced_at: null,
         updated_at: now,
       },
     },
@@ -426,11 +693,12 @@ export async function setJournalCell(
     activeSchoolId = membership?.school_id ?? null;
   }
   if (activeSchoolId) {
-    const attendanceStatus = hasScore
-      ? "present"
-      : input.attendance === "unexcused"
-        ? "absent_unexcused"
-        : "absent_excused";
+    const attendanceStatus =
+      hasScore || input.attendance === "present"
+        ? "present"
+        : input.attendance === "unexcused"
+          ? "absent_unexcused"
+          : "absent_excused";
     await db.collection(COL.attendance).updateOne(
       {
         school_id: activeSchoolId,
@@ -491,6 +759,150 @@ export async function setJournalCell(
       });
     }
   }
+}
+
+/**
+ * Отмечает всех неотмеченных учеников класса (или выбранной подгруппы/пола)
+ * как присутствующих на указанную дату и предмет, не перезаписывая существующие оценки и пропуски.
+ */
+export async function markAllPresentInJournal(
+  ownerId: string,
+  input: {
+    className: string;
+    subject: string;
+    date: string;
+    subgroup?: string | null;
+    gender?: StudentGender;
+  },
+): Promise<{ marked: number; alreadyMarked: number }> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    throw new Error("Некорректная дата урока");
+  }
+  const className = cleanClassName(input.className);
+  const subject = cleanSubjectName(input.subject);
+  const subgroup = cleanSubgroupValue(input.subgroup);
+  const gender = cleanGenderValue(input.gender);
+
+  const db = await getDb();
+  const rosterFilter: Record<string, unknown> = { owner_id: ownerId, class_name: className };
+  if (subgroup) rosterFilter.subgroup = subgroup;
+  if (gender) rosterFilter.gender = gender;
+
+  const roster = await db
+    .collection<JournalStudentDoc>(COL.journalStudents)
+    .find(rosterFilter)
+    .limit(200)
+    .toArray();
+
+  if (roster.length === 0) return { marked: 0, alreadyMarked: 0 };
+
+  const entriesCol = db.collection<JournalEntryDoc>(COL.journalEntries);
+  const existing = await entriesCol
+    .find({ owner_id: ownerId, class_name: className, subject, date: input.date })
+    .limit(500)
+    .toArray();
+  const existingByStudent = new Map(existing.map((e) => [e.student_id, e]));
+
+  let activeSchoolId: string | null = roster[0]?.school_id ?? null;
+  if (!activeSchoolId && COL.schoolMembers) {
+    const membership = await db
+      .collection<{ school_id?: string }>(COL.schoolMembers)
+      .findOne({ user_id: ownerId }, { projection: { school_id: 1 } })
+      .catch(() => null);
+    activeSchoolId = membership?.school_id ?? null;
+  }
+
+  let marked = 0;
+  let alreadyMarked = 0;
+  const now = new Date();
+
+  for (const student of roster) {
+    const studentId = student._id!.toHexString();
+    const prev = existingByStudent.get(studentId);
+    if (prev && (prev.score !== null || prev.attendance !== null)) {
+      alreadyMarked += 1;
+      continue;
+    }
+
+    const entryId = makeEntryId(ownerId, studentId, subject, input.date);
+    await entriesCol.updateOne(
+      { _id: entryId, owner_id: ownerId },
+      {
+        $set: {
+          owner_id: ownerId,
+          student_id: studentId,
+          class_name: student.class_name,
+          subject,
+          date: input.date,
+          score: null,
+          attendance: "present",
+          bilimclass_synced_at: null,
+          updated_at: now,
+        },
+      },
+      { upsert: true },
+    );
+
+    if (activeSchoolId && COL.attendance) {
+      await db
+        .collection(COL.attendance)
+        .updateOne(
+          {
+            school_id: activeSchoolId,
+            student_id: studentId,
+            date: input.date,
+            subject,
+          },
+          {
+            $set: {
+              school_id: activeSchoolId,
+              student_id: studentId,
+              student_name: student.full_name,
+              class_name: student.class_name,
+              date: input.date,
+              subject,
+              status: "present",
+              recorded_by: ownerId,
+            },
+            $setOnInsert: { created_at: now },
+          },
+          { upsert: true },
+        )
+        .catch(() => {});
+    }
+    marked += 1;
+  }
+
+  return { marked, alreadyMarked };
+}
+
+/** Помечает записи журнала за указанную дату/предмет как продублированные в BilimClass. */
+export async function markJournalEntriesSynced(
+  ownerId: string,
+  input: {
+    className?: string;
+    subject: string;
+    date: string;
+    studentIds?: string[];
+  },
+): Promise<{ synced: number }> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    throw new Error("Некорректная дата урока");
+  }
+  const db = await getDb();
+  const filter: Record<string, unknown> = {
+    owner_id: ownerId,
+    subject: cleanSubjectName(input.subject),
+    date: input.date,
+  };
+  if (input.className?.trim()) filter.class_name = cleanClassName(input.className);
+  if (input.studentIds && input.studentIds.length > 0) {
+    filter.student_id = { $in: input.studentIds.slice(0, 200) };
+  }
+  const res = await db
+    .collection<JournalEntryDoc>(COL.journalEntries)
+    .updateMany(filter, { $set: { bilimclass_synced_at: new Date() } });
+  return { synced: res.modifiedCount ?? res.matchedCount ?? 0 };
 }
 
 /**
@@ -604,17 +1016,24 @@ export async function importAssignmentToJournal(
   return { imported, date: targetDate, subject: targetSubject, className: targetClass };
 }
 
-/** Чтение полного состояния электронного журнала учителя (с авто-синхронизацией ФИО из выполненных ДЗ). */
+const JOURNAL_SYNC_COOLDOWN_MS = 60_000;
+
+/** Чтение полного состояния электронного журнала учителя (с троттлингом авто-синхронизации ФИО). */
 export async function getJournalState(
   ownerId: string,
   options: { schoolId?: string | null; syncHomework?: boolean; className?: string; subject?: string } = {},
 ): Promise<JournalState> {
   if (options.syncHomework !== false) {
-    await syncRosterFromHomework(ownerId, options.schoolId).catch(() => {});
+    const syncKey = `journal:sync:${ownerId}:${options.schoolId ?? ""}`;
+    const cache = getServerCache();
+    if (!cache.get<boolean>(syncKey)) {
+      cache.set(syncKey, true, JOURNAL_SYNC_COOLDOWN_MS);
+      await syncRosterFromHomework(ownerId, options.schoolId).catch(() => {});
+    }
   }
 
   const db = await getDb();
-  const [studentDocs, entryDocs, assignments, attempts] = await Promise.all([
+  const [studentDocs, entryDocs, assignments, attempts, teacherClassDocs] = await Promise.all([
     db
       .collection<JournalStudentDoc>(COL.journalStudents)
       .find({ owner_id: ownerId })
@@ -629,21 +1048,113 @@ export async function getJournalState(
       .toArray(),
     db
       .collection<AssignmentDoc>(COL.assignments)
-      .find({ owner_id: ownerId })
+      .find(
+        { owner_id: ownerId },
+        { projection: { title: 1, subject: 1, grade: 1, class_name: 1, code: 1, created_at: 1 } },
+      )
       .sort({ created_at: -1 })
       .limit(200)
       .toArray(),
     db
       .collection<AttemptDoc>(COL.assignmentAttempts)
-      .find({ owner_id: ownerId })
+      .find(
+        { owner_id: ownerId },
+        { projection: { assignment_id: 1, student_name: 1, score: 1, max_score: 1, created_at: 1 } },
+      )
       .sort({ created_at: -1 })
       .limit(2000)
       .toArray(),
+    COL.classes
+      ? db
+          .collection<TeacherClassDoc>(COL.classes)
+          .find({ owner_id: ownerId })
+          .sort({ year: -1, grade: 1, name: 1 })
+          .limit(80)
+          .toArray()
+          .catch(() => [] as TeacherClassDoc[])
+      : Promise.resolve([] as TeacherClassDoc[]),
   ]);
 
   const classesSet = new Set<string>();
+  const teacherClassByName = new Map<string, TeacherClassDoc>();
+  for (const tc of teacherClassDocs) {
+    const name = tc.name?.trim();
+    if (!name) continue;
+    classesSet.add(name);
+    if (!teacherClassByName.has(name.toLowerCase())) {
+      teacherClassByName.set(name.toLowerCase(), tc);
+    }
+  }
   for (const s of studentDocs) classesSet.add(s.class_name);
   const classes = Array.from(classesSet).sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
+
+  // Собираем метаданные по каждому классу: плановый состав из teacher_classes + реальный состав из journal_students
+  const studentsByClass = new Map<string, JournalStudentDoc[]>();
+  for (const s of studentDocs) {
+    const arr = studentsByClass.get(s.class_name) ?? [];
+    arr.push(s);
+    studentsByClass.set(s.class_name, arr);
+  }
+
+  const classMeta: Record<string, JournalClassMeta> = {};
+  for (const clsName of classes) {
+    const tc = teacherClassByName.get(clsName.toLowerCase());
+    const list = studentsByClass.get(clsName) ?? [];
+    let rosterBoysCount = 0;
+    let rosterGirlsCount = 0;
+    const rosterSubgroupCounts: Record<string, number> = {};
+    for (const s of list) {
+      if (s.gender === "M") rosterBoysCount += 1;
+      else if (s.gender === "F") rosterGirlsCount += 1;
+      const sg = cleanSubgroupValue(s.subgroup);
+      if (sg) rosterSubgroupCounts[sg] = (rosterSubgroupCounts[sg] ?? 0) + 1;
+    }
+
+    const tcMode: SubgroupMode =
+      tc?.subgroup_mode === "numbered" || tc?.subgroup_mode === "gender" ? tc.subgroup_mode : "none";
+    const configuredSubgroups: ClassSubgroup[] = Array.isArray(tc?.subgroups)
+      ? tc.subgroups
+          .filter((sg) => sg && typeof sg.id === "string" && typeof sg.name === "string")
+          .map((sg) => ({ id: sg.id, name: sg.name, count: typeof sg.count === "number" ? sg.count : null }))
+      : [];
+
+    // Дополняем список подгрупп реальными значениями из карточек учеников, чтобы фильтр никогда не терял подгруппу.
+    const subgroupMap = new Map<string, ClassSubgroup>();
+    for (const sg of configuredSubgroups) subgroupMap.set(sg.id, sg);
+    for (const sgId of Object.keys(rosterSubgroupCounts)) {
+      if (!subgroupMap.has(sgId)) {
+        subgroupMap.set(sgId, {
+          id: sgId,
+          name: formatSubgroupLabel(sgId, "ru") || sgId,
+          count: rosterSubgroupCounts[sgId] ?? null,
+        });
+      }
+    }
+    const subgroups = Array.from(subgroupMap.values());
+    const inferredMode: SubgroupMode =
+      tcMode !== "none"
+        ? tcMode
+        : subgroups.some((sg) => sg.id === "boys" || sg.id === "girls")
+          ? "gender"
+          : subgroups.length > 0
+            ? "numbered"
+            : "none";
+
+    classMeta[clsName] = {
+      classId: tc?._id ? tc._id.toString() : null,
+      className: clsName,
+      grade: typeof tc?.grade === "number" ? tc.grade : null,
+      plannedStudentsCount: typeof tc?.students_count === "number" ? tc.students_count : null,
+      plannedBoysCount: typeof tc?.boys_count === "number" ? tc.boys_count : null,
+      plannedGirlsCount: typeof tc?.girls_count === "number" ? tc.girls_count : null,
+      subgroupMode: inferredMode,
+      subgroups,
+      rosterCount: list.length,
+      rosterBoysCount,
+      rosterGirlsCount,
+      rosterSubgroupCounts,
+    };
+  }
 
   const subjectsSet = new Set<string>();
   for (const e of entryDocs) subjectsSet.add(e.subject);
@@ -689,6 +1200,9 @@ export async function getJournalState(
         scores.length > 0
           ? Math.round((scores.filter((v) => v >= 7).length / scores.length) * 100)
           : null;
+      const presentCount = sEntries.filter(
+        (e) => (typeof e.score === "number" && e.score >= 1 && e.score <= 10) || e.attendance === "present",
+      ).length;
       const excusedCount = sEntries.filter((e) => e.attendance === "excused").length;
       const unexcusedCount = sEntries.filter((e) => e.attendance === "unexcused").length;
       const sickCount = sEntries.filter((e) => e.attendance === "sick").length;
@@ -697,10 +1211,13 @@ export async function getJournalState(
         id,
         fullName: s.full_name,
         className: s.class_name,
+        gender: cleanGenderValue(s.gender),
+        subgroup: cleanSubgroupValue(s.subgroup),
         source: s.source,
         averageScore,
         scoresCount: scores.length,
         qualityPercent,
+        presentCount,
         excusedCount,
         unexcusedCount,
         sickCount,
@@ -737,6 +1254,7 @@ export async function getJournalState(
   return {
     students,
     classes,
+    classMeta,
     subjects,
     dates,
     entries: filteredEntries.map((e) => ({
@@ -747,6 +1265,8 @@ export async function getJournalState(
       attendance: e.attendance,
       note: e.note,
       assignmentId: e.assignment_id,
+      bilimclassSyncedAt:
+        e.bilimclass_synced_at instanceof Date ? e.bilimclass_synced_at.toISOString() : null,
     })),
     assignments: assignmentOptions,
   };
@@ -777,9 +1297,12 @@ export function exportJournalToCsv(
           "№",
           "Оқушының аты-жөні",
           "Сынып",
+          "Топша",
+          "Жынысы",
           ...dates,
           "Орташа балл (10)",
           "Сапа %",
+          "Қатысты",
           "ДС (дәлелді)",
           "ДЖ (дәлелсіз)",
           "А (ауру)",
@@ -788,9 +1311,12 @@ export function exportJournalToCsv(
           "№",
           "ФИО ученика",
           "Класс",
+          "Подгруппа",
+          "Пол",
           ...dates,
           "Ср. балл (из 10)",
           "% качества",
+          "Присутствовал",
           "УП (уваж.)",
           "НП (неуваж.)",
           "Б (болезнь)",
@@ -804,9 +1330,12 @@ export function exportJournalToCsv(
         idx + 1,
         st.fullName,
         st.className,
+        formatSubgroupLabel(st.subgroup ?? null, lang) || "—",
+        formatGenderShort(st.gender ?? null, lang),
         ...dateCells,
         st.averageScore ?? "—",
         st.qualityPercent !== null ? `${st.qualityPercent}%` : "—",
+        st.presentCount ?? 0,
         st.excusedCount,
         st.unexcusedCount,
         st.sickCount,
@@ -937,8 +1466,18 @@ export interface TeacherJournalAnalytics {
   hasData: boolean;
   students: JournalStudentView[];
   classes: Array<{
+    classId?: string | null;
     className: string;
+    grade?: number | null;
     studentsCount: number;
+    plannedStudentsCount?: number | null;
+    boysCount?: number;
+    girlsCount?: number;
+    plannedBoysCount?: number | null;
+    plannedGirlsCount?: number | null;
+    subgroupMode?: SubgroupMode;
+    subgroups?: ClassSubgroup[];
+    rosterSubgroupCounts?: Record<string, number>;
     avgScore: number | null;
     qualityPercent: number | null;
     attendanceRate: number | null;
@@ -998,6 +1537,12 @@ export async function getTeacherJournalAnalytics(ownerId: string): Promise<Teach
       const list = bySubject.get(entry.subject) ?? [];
       list.push(entry.score);
       bySubject.set(entry.subject, list);
+    } else if (entry.attendance === "present") {
+      present += 1;
+      dayBucket.present += 1;
+      dayBucket.total += 1;
+      clsBucket.present += 1;
+      clsBucket.total += 1;
     } else if (entry.attendance === "excused") {
       excused += 1;
       dayBucket.total += 1;
@@ -1024,6 +1569,9 @@ export async function getTeacherJournalAnalytics(ownerId: string): Promise<Teach
     .map(([date, d]) => ({ date, rate: d.total ? d.present / d.total : 0 }));
 
   const classMap = new Map<string, JournalStudentView[]>();
+  for (const clsName of state.classes) {
+    if (!classMap.has(clsName)) classMap.set(clsName, []);
+  }
   for (const st of state.students) {
     const list = classMap.get(st.className) ?? [];
     list.push(st);
@@ -1033,6 +1581,7 @@ export async function getTeacherJournalAnalytics(ownerId: string): Promise<Teach
   const classes = [...classMap.entries()]
     .sort(([a], [b]) => a.localeCompare(b, "ru", { numeric: true }))
     .map(([className, list]) => {
+      const meta = state.classMeta?.[className];
       const scored = list.filter((s) => s.averageScore !== null);
       const avgScore =
         scored.length > 0
@@ -1046,8 +1595,18 @@ export async function getTeacherJournalAnalytics(ownerId: string): Promise<Teach
           : null;
       const att = byClassAtt.get(className);
       return {
+        classId: meta?.classId ?? null,
         className,
+        grade: meta?.grade ?? null,
         studentsCount: list.length,
+        plannedStudentsCount: meta?.plannedStudentsCount ?? null,
+        boysCount: meta?.rosterBoysCount ?? list.filter((s) => s.gender === "M").length,
+        girlsCount: meta?.rosterGirlsCount ?? list.filter((s) => s.gender === "F").length,
+        plannedBoysCount: meta?.plannedBoysCount ?? null,
+        plannedGirlsCount: meta?.plannedGirlsCount ?? null,
+        subgroupMode: meta?.subgroupMode ?? "none",
+        subgroups: meta?.subgroups ?? [],
+        rosterSubgroupCounts: meta?.rosterSubgroupCounts ?? {},
         avgScore,
         qualityPercent,
         attendanceRate: att && att.total > 0 ? att.present / att.total : null,
@@ -1063,7 +1622,12 @@ export async function getTeacherJournalAnalytics(ownerId: string): Promise<Teach
     });
 
   return {
-    hasData: state.students.length > 0 || state.entries.length > 0 || plansCount > 0 || ktpCount > 0,
+    hasData:
+      state.students.length > 0 ||
+      state.classes.length > 0 ||
+      state.entries.length > 0 ||
+      plansCount > 0 ||
+      ktpCount > 0,
     students: state.students,
     classes,
     attendance: {

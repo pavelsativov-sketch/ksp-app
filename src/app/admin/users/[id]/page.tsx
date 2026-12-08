@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getAdminUserDetail, type AdminUserDetail } from "@/lib/admin/users";
 import { adminMetadata, adminPageError } from "@/lib/admin/page-guard";
-import { BonusForm, SubscriptionForm } from "@/components/admin/user-actions";
+import { BonusForm, SubscriptionForm, UserEmergencyActions } from "@/components/admin/user-actions";
 import s from "@/components/admin/admin.module.css";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +14,10 @@ const ACTIONS: Record<string, string> = {
   set_subscription: "Подписка",
   grant_pro: "Выдача Pro",
   password_reset_link: "Ссылка сброса пароля",
+  revoke_sessions: "Сброс сессий",
+  revoke_api_keys: "Отзыв API-ключей",
+  revoke_student_links: "Закрытие ссылок учеников",
+  emergency_switch: "Аварийный рубильник",
 };
 
 function Usage({ label, used, limit }: { label: string; used: number; limit: number | null }) {
@@ -63,6 +67,12 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
       <div className={s.panel}><h2 className={s.panelTitle}>Подписка</h2>
         <p className={s.muted}>Продление считается от текущего окончания Pro, как при активации кода. Все изменения пишутся в журнал.</p>
         <SubscriptionForm userId={user.id} email={user.email} isPro={user.plan === "pro"} /></div>
+    </section>
+
+    <section className={s.panel}>
+      <h2 className={s.panelTitle}>Аварийная безопасность аккаунта</h2>
+      <p className={s.muted}>При подозрении на компрометацию аккаунта, ключа журнала или ссылок учеников: действия срабатывают немедленно и пишутся в журнал безопасности.</p>
+      <UserEmergencyActions userId={user.id} email={user.email} />
     </section>
 
     <section className="grid gap-4 lg:grid-cols-2">

@@ -201,8 +201,8 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
 
   if (phase === "name") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-foreground p-4">
-        <div className="w-full max-w-sm space-y-5 rounded-2xl border border-border bg-surface p-6 text-foreground">
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#211554] via-[#34227d] to-[#1d2754] p-4">
+        <div className="w-full max-w-sm space-y-5 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-2xl">
           <div className="text-center">
             <p className="editorial-kicker">Классный режим</p><h1 className="editorial-display mt-2 text-4xl">Live-квиз</h1>
             <p className="mt-2 text-sm text-muted-foreground">Введите код от учителя</p>
@@ -317,8 +317,8 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
               <li
                 key={e.studentId}
                 className={
-                  "px-3 py-2 text-sm flex justify-between border-b last:border-b-0 " +
-                  (e.studentId === studentId ? "bg-violet-50 font-semibold" : "")
+                  "px-3 py-2 text-sm flex justify-between border-b border-border last:border-b-0 " +
+                  (e.studentId === studentId ? "bg-primary-soft font-semibold text-foreground" : "")
                 }
               >
                 <span>
@@ -354,7 +354,7 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
             </span>
           )}
         </div>
-        <div className="border-b border-border bg-surface p-5"><p className="tabular-nums text-xs font-bold uppercase tracking-[0.1em] text-ink">Вопрос в работе</p><p className="mt-2 text-xl font-bold leading-7"><MathText text={currentQ.task.question} /></p></div>
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-card"><p className="tabular-nums text-xs font-bold uppercase tracking-[0.1em] text-ink">Вопрос в работе</p><p className="mt-2 text-xl font-bold leading-snug text-foreground"><MathText text={currentQ.task.question} /></p></div>
         <AnswerForm key={`${currentQ.index}-${currentQ.endsAt}`} task={currentQ.task} onSubmit={submit} />
       </div>
     </div>
@@ -502,10 +502,10 @@ function AnswerForm({
       return (
         <div className="space-y-3">
           {task.left.map((l, li) => (
-            <div key={li} className="flex items-center gap-2">
-              <span className="w-1/2 truncate text-sm"><MathText text={l} /></span>
+            <div key={li} className="flex flex-col gap-1.5 rounded-xl border border-border bg-surface p-3 sm:flex-row sm:items-center sm:gap-2">
+              <span className="text-sm font-medium leading-snug text-foreground sm:w-1/2"><MathText text={l} /></span>
               <select
-                className="flex-1 border rounded px-2 py-1 text-sm"
+                className="flex-1 rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground"
                 value={pairs[li]?.rightIndex ?? 0}
                 onChange={(e) =>
                   setPairs((prev) =>
@@ -535,9 +535,9 @@ function AnswerForm({
       return (
         <div className="space-y-2">
           {order.map((idx, pos) => (
-            <div key={pos} className="flex items-center gap-2 bg-surface p-2 rounded border">
-              <span className="text-sm font-bold text-muted-foreground w-6">{pos + 1}.</span>
-              <span className="flex-1 text-sm truncate"><MathText text={task.items[idx] ?? ""} /></span>
+            <div key={pos} className="flex items-center gap-2 rounded-xl border border-border bg-surface p-3">
+              <span className="w-6 shrink-0 text-sm font-bold text-muted-foreground">{pos + 1}.</span>
+              <span className="flex-1 text-sm leading-snug text-foreground"><MathText text={task.items[idx] ?? ""} /></span>
               <Button
                 variant="ghost"
                 size="sm"

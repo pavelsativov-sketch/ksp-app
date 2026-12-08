@@ -4,6 +4,7 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { enhanceSection, TOP_LEVEL_SECTIONS, STAGE_SECTIONS } from "@/lib/ai/enhance";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
+import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 const bodySchema = z.object({
   section: z.enum([...TOP_LEVEL_SECTIONS, ...STAGE_SECTIONS] as [string, ...string[]]),
@@ -49,6 +50,18 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    const guard = await guardAiRequest({
+      userId: auth.user.id,
+      text: [
+        parsed.data.context?.topic,
+        parsed.data.context?.subject,
+        Array.isArray(parsed.data.current) ? parsed.data.current.join("\n") : parsed.data.current,
+      ].filter(Boolean).join("\n"),
+      endpoint: "/api/ai/enhance",
+      lang: parsed.data.context?.language === "kz" ? "kk" : "ru",
+    });
+    if (!guard.allowed) return guardErrorResponse(guard);
 
     // Улучшение секции — вспомогательная AI-операция, тоже под тарифной квотой.
     const quota = await reserveQuotaOrResponse(auth.user, "assist");

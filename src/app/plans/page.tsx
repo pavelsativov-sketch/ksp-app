@@ -32,18 +32,19 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/plans");
   const db = await getDb();
-  // Projection: content каждого плана — огромный JSON; тянем только topic.
-  // Лимит 300 — выше включается клиентская пагинация «Показать ещё».
-  const [rawPlans, subjects, classes] = await Promise.all([db.collection<PlanDoc>(COL.plans).find({ owner_id: user.id }, { projection: { title: 1, grade: 1, subject_id: 1, quarter: 1, class_id: 1, updated_at: 1, visibility: 1, is_draft: 1, "content.topic": 1 } }).sort({ updated_at: -1 }).limit(300).toArray(), listSubjects().catch(() => []), listCurrentClasses(user.id).catch(() => [])]);
-  const subjectMap = new Map(subjects.map((s) => [s.id, s.name_ru]));
-  const classMap = new Map(classes.map((c) => [c.id, c.name]));
-  const plans: PlanListItem[] = rawPlans.map((p) => ({ id: p._id ? p._id.toString() : "", title: p.title, grade: p.grade, subject_id: p.subject_id, subject_name: p.subject_id ? subjectMap.get(p.subject_id) ?? null : null, quarter: p.quarter, class_id: p.class_id ?? null, class_name: p.class_id ? classMap.get(p.class_id) ?? null : null, updated_at: p.updated_at instanceof Date ? p.updated_at.toISOString() : String(p.updated_at), visibility: p.visibility, is_draft: Boolean(p.is_draft), topic: p.content?.topic ?? null }));
-  const plansTruncated = rawPlans.length >= 300;
-  const [assignments, activeSchool, trash] = await Promise.all([
+  // Все независимые коллекции загружаем одним параллельным залпом вместо двух последовательных волн.
+  const [rawPlans, subjects, classes, assignments, activeSchool, trash] = await Promise.all([
+    db.collection<PlanDoc>(COL.plans).find({ owner_id: user.id }, { projection: { title: 1, grade: 1, subject_id: 1, quarter: 1, class_id: 1, updated_at: 1, visibility: 1, is_draft: 1, "content.topic": 1 } }).sort({ updated_at: -1 }).limit(300).toArray(),
+    listSubjects().catch(() => []),
+    listCurrentClasses(user.id).catch(() => []),
     listTeacherAssignments(user.id, 10).catch(() => []),
     getActiveSchool(user.id).catch(() => null),
     listTrashedPlans(user.id, 10).catch(() => []),
   ]);
+  const subjectMap = new Map(subjects.map((s) => [s.id, s.name_ru]));
+  const classMap = new Map(classes.map((c) => [c.id, c.name]));
+  const plans: PlanListItem[] = rawPlans.map((p) => ({ id: p._id ? p._id.toString() : "", title: p.title, grade: p.grade, subject_id: p.subject_id, subject_name: p.subject_id ? subjectMap.get(p.subject_id) ?? null : null, quarter: p.quarter, class_id: p.class_id ?? null, class_name: p.class_id ? classMap.get(p.class_id) ?? null : null, updated_at: p.updated_at instanceof Date ? p.updated_at.toISOString() : String(p.updated_at), visibility: p.visibility, is_draft: Boolean(p.is_draft), topic: p.content?.topic ?? null }));
+  const plansTruncated = rawPlans.length >= 300;
   const activeSchoolId = activeSchool?._id?.toString();
   const schoolMember = activeSchoolId ? await requireSchoolAccess(user.id, activeSchoolId).catch(() => null) : null;
   const canOpenSchoolApprovals = Boolean(schoolMember && (

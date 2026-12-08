@@ -6,6 +6,7 @@ import { getTeacherGradebook } from "@/lib/gradebook";
 import { getJournalState } from "@/lib/journal";
 import { getActiveSchool } from "@/lib/school/active";
 import { ElectronicJournal } from "@/components/journal/electronic-journal";
+import { OfflineImportCard } from "@/components/offline/offline-import-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getDict } from "@/lib/i18n/server";
@@ -13,19 +14,32 @@ import { formatDateAlmaty } from "@/lib/format-date";
 
 export const dynamic = "force-dynamic";
 
-export default async function GradebookPage() {
+export default async function GradebookPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ class?: string; subgroup?: string; subject?: string; date?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/gradebook");
 
-  const { locale, t } = await getDict();
+  const [{ locale, t }, sp] = await Promise.all([getDict(), searchParams]);
   const g = t.gradebook;
 
+  const initialClass = typeof sp.class === "string" ? sp.class.trim() : "";
+  const initialSubgroup = typeof sp.subgroup === "string" ? sp.subgroup.trim() : "";
+  const initialSubject = typeof sp.subject === "string" ? sp.subject.trim() : "";
+  const initialDate =
+    typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date.trim()) ? sp.date.trim() : "";
+
   const school = await getActiveSchool(user.id).catch(() => null);
+  const schoolId = school?._id?.toString() ?? null;
   const [data, journalState] = await Promise.all([
     getTeacherGradebook(user.id),
     getJournalState(user.id, {
-      schoolId: school?._id?.toString() ?? null,
+      schoolId,
       syncHomework: true,
+      ...(initialClass ? { className: initialClass } : {}),
+      ...(initialSubject ? { subject: initialSubject } : {}),
     }),
   ]);
 
@@ -49,8 +63,19 @@ export default async function GradebookPage() {
         </div>
       </header>
 
-      {/* Единый электронный журнал (1–10 баллов ФО + УП / НП / Б + авто-база из ФИО ДЗ и ручной ввод) */}
-      <ElectronicJournal initialState={journalState} locale={locale} />
+      {/* Единый электронный журнал (подгруппы, М/Ж, 1–10 баллов ФО + ✓/УП/НП/Б + дублирование в BilimClass) */}
+      <ElectronicJournal
+        initialState={journalState}
+        locale={locale}
+        schoolId={schoolId}
+        initialClass={initialClass}
+        initialSubgroup={initialSubgroup}
+        initialSubject={initialSubject}
+        initialDate={initialDate}
+      />
+
+      {/* Импорт результатов офлайн-работ (.json) для авто-заполнения оценок и пробелов */}
+      <OfflineImportCard compact />
 
       {/* Детальная лента выполненных домашних заданий по коду */}
       <section className="space-y-5">

@@ -6,6 +6,7 @@ import { AssignmentActions } from "@/components/assignments/assignment-actions";
 import { AssignmentAnalytics } from "@/components/assignments/assignment-analytics";
 import { assignmentAnalyticsCopy } from "@/components/assignments/assignment-preview-copy";
 import { EditedReissueForm } from "@/components/assignments/edited-reissue-form";
+import { OfflineImportCard } from "@/components/offline/offline-import-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { getDict } from "@/lib/i18n/server";
 
@@ -48,6 +49,12 @@ export default async function AssignmentResultsPage({ params }: { params: Promis
         </div>
       </header>
       <AssignmentAnalytics analytics={data.analytics} locale={locale} />
+      <OfflineImportCard
+        assignmentId={data.id}
+        defaultSubject={data.subject ?? ""}
+        defaultClassName={data.grade ? `${data.grade} класс` : ""}
+        compact
+      />
       {data.rows.length === 0 ? (
         <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">
           {r.empty} {r.emptyHint} <span className="tabular-nums">/a/{data.code}</span>.

@@ -1,46 +1,66 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
-  Bell, BookOpen, Bot, ChartLine, ChevronDown, FileText, CalendarDays, CircleHelp, Home, Menu, MonitorSmartphone, Search, Settings, ShieldCheck, Star, X,
+  Bell,
+  Box,
+  ChevronDown,
+  CircleHelp,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Search,
+  ShieldCheck,
+  X,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
 import { ThreeStage } from "@/components/three/three-stage";
-import { MORE_SECTIONS } from "@/components/school/school-rail";
+import { Section3DGuide } from "@/components/onboarding/section-3d-guide";
+import { resolveSectionGuide } from "@/lib/onboarding/section-guides";
+import type { SchoolRole } from "@/lib/school/role-matrix";
+import type { PlatformRole } from "@/lib/admin/roles";
+import { buildSidebarModel, type SidebarItem } from "./sidebar-config";
 import { appCopy } from "./copy";
 import s from "./app-shell.module.css";
 
-interface NavItem {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-  active: (path: string) => boolean;
-}
+const SIDEBAR_COLLAPSE_KEY = "mekty:sidebar-collapsed";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return (parts[0]?.[0] ?? "M").toUpperCase() + (parts[1]?.[0] ?? "").toUpperCase();
 }
 
-/** Оболочка кабинета: шапка с поиском, боковое меню и помощник. Единая для всех рабочих страниц. */
+/** Оболочка кабинета: шапка с поиском, ролевое боковое меню MVP и помощник. Единая для всех рабочих страниц. */
 export function AppShell({
   userName,
   userEmail,
+  schoolRole = null,
+  schoolName = null,
+  platformRole = "user",
   isAdmin = false,
+  isModerator = false,
   unreadNotifications = 0,
   account,
   children,
 }: {
   userName: string;
   userEmail: string;
+  /** Школьная роль текущего пользователя (определяется на сервере из school_members). */
+  schoolRole?: SchoolRole | null;
+  /** Название активной школы для бейджа в сайдбаре. */
+  schoolName?: string | null;
+  /** Платформенная роль (user | platform_moderator | platform_admin). */
+  platformRole?: PlatformRole;
   /** Решает сервер (ADMIN_USER_IDS); ссылка только прячет пункт, доступ проверяет /admin. */
   isAdmin?: boolean;
-  /** Непрочитанные уведомления для бейджа на колокольчике. */
+  /** Решает сервер (platform_moderator / platform_admin); открывает ссылку на /admin/moderation. */
+  isModerator?: boolean;
+  /** Непрочитанные уведомления для бейджа на колокольчике и в меню. */
   unreadNotifications?: number;
   account: React.ReactNode;
   children: React.ReactNode;
@@ -49,66 +69,146 @@ export function AppShell({
   const { locale } = useUiLocale();
   const c = appCopy(locale);
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [guideReplayNonce, setGuideReplayNonce] = useState(0);
+  const hasSectionGuide = Boolean(resolveSectionGuide(path));
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      try {
+        if (localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === "1") setCollapsed(true);
+      } catch {
+        /* ignore storage errors */
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, []);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSE_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
+  const sidebar = useMemo(
+    () =>
+      buildSidebarModel({
+        locale,
+        schoolRole,
+        platformRole,
+        isAdmin,
+        isModerator,
+        unreadNotifications,
+      }),
+    [locale, schoolRole, platformRole, isAdmin, isModerator, unreadNotifications],
+  );
 
   const inSchool = path === "/school" || path.startsWith("/school/");
-  const main: NavItem[] = [
-    { href: "/dashboard", label: c.nav.home, icon: Home, active: (p) => p === "/dashboard" },
-    { href: "/dashboard?new=1", label: c.nav.constructor, icon: FileText, active: (p) => p === "/plans/new" },
-    { href: "/plans", label: c.nav.plans, icon: CalendarDays, active: (p) => p === "/plans" || (p.startsWith("/plans/") && p !== "/plans/new") || p.startsWith("/longterm") || p.startsWith("/gradebook") || p.startsWith("/import") || p.startsWith("/assignments") || p.startsWith("/ai") },
-    { href: "/library", label: c.nav.library, icon: BookOpen, active: (p) => p.startsWith("/library") || p.startsWith("/kits") || p.startsWith("/templates") || p.startsWith("/textbooks") },
-    { href: "/school", label: c.nav.agent, icon: Bot, active: (p) => p === "/school" || p.startsWith("/school/agents") || p.startsWith("/school/workspace") },
-    { href: "/school/dashboard", label: c.nav.os, icon: MonitorSmartphone, active: (p) => inSchool && p !== "/school" && !p.startsWith("/school/agents") && !p.startsWith("/school/workspace") && !p.startsWith("/school/reports") },
-    { href: "/school/reports", label: c.nav.analytics, icon: ChartLine, active: (p) => p.startsWith("/school/reports") },
-    { href: "/favorites", label: c.nav.favorites, icon: Star, active: (p) => p.startsWith("/favorites") },
-  ];
-  const plansSub = [
-    { href: "/plans", label: c.subNav.kspList, active: (p: string) => p === "/plans" || (p.startsWith("/plans/") && p !== "/plans/new") },
-    { href: "/longterm", label: c.subNav.longterm, active: (p: string) => p.startsWith("/longterm") },
-    { href: "/gradebook", label: c.subNav.gradebook, active: (p: string) => p.startsWith("/gradebook") || p.startsWith("/assignments") },
-    { href: "/import", label: c.subNav.importDocx, active: (p: string) => p.startsWith("/import") },
-    { href: "/ai/history", label: c.subNav.aiHistory, active: (p: string) => p.startsWith("/ai") },
-  ];
-  const librarySub = [
-    { href: "/library", label: c.subNav.publicLibrary, active: (p: string) => p.startsWith("/library") },
-    { href: "/textbooks", label: c.subNav.textbooks, active: (p: string) => p.startsWith("/textbooks") },
-    { href: "/kits", label: c.subNav.kits, active: (p: string) => p.startsWith("/kits") },
-    { href: "/templates", label: c.subNav.templates, active: (p: string) => p.startsWith("/templates") },
-  ];
-  const foot: NavItem[] = [
-    { href: "/feedback", label: c.nav.help, icon: CircleHelp, active: (p) => p.startsWith("/feedback") },
-    { href: "/profile", label: c.nav.settings, icon: Settings, active: (p) => p.startsWith("/profile") },
-    ...(isAdmin ? [{ href: "/admin", label: "Админ", icon: ShieldCheck, active: (p: string) => p === "/admin" || p.startsWith("/admin/") }] : []),
-  ];
+  const isStudentOnly = sidebar.roleTone === "student";
 
-  const renderItem = (item: NavItem) => {
+  const isGroupExpanded = (item: SidebarItem): boolean => {
+    if (item.id in expandedIds) return Boolean(expandedIds[item.id]);
+    return item.active(path);
+  };
+
+  const toggleItemExpanded = (item: SidebarItem) => {
+    setExpandedIds((prev) => {
+      const current = item.id in prev ? Boolean(prev[item.id]) : item.active(path);
+      return { ...prev, [item.id]: !current };
+    });
+  };
+
+  const renderItem = (item: SidebarItem) => {
     const active = item.active(path);
     const Icon = item.icon;
-    // prefetch={false}: предзагрузка динамического раздела — отдельный рендер на сервере; меню давало ~20 рендеров на каждый показ страницы.
+    const hasChildren = Boolean(item.children?.length);
+    const expanded = hasChildren && !collapsed && isGroupExpanded(item);
+
     return (
-      <Link key={item.href} href={item.href} prefetch={false} aria-current={active ? "page" : undefined} className={active ? `${s.item} ${s.itemActive}` : s.item} onClick={() => setOpen(false)}>
-        <Icon aria-hidden="true" className={s.itemIcon} />
-        <span>{item.label}</span>
-      </Link>
+      <Fragment key={item.id}>
+        <div className={s.itemRow}>
+          <Link
+            href={item.href}
+            prefetch={false}
+            title={collapsed ? item.label : undefined}
+            aria-current={active ? "page" : undefined}
+            className={active ? `${s.item} ${s.itemActive}` : s.item}
+            onClick={() => setOpen(false)}
+          >
+            <Icon aria-hidden="true" className={s.itemIcon} />
+            {!collapsed && <span className={s.itemLabel}>{item.label}</span>}
+            {!collapsed && item.badge !== undefined && (
+              <span className={s.itemBadge} aria-label={`${item.badge}`}>
+                {item.badge}
+              </span>
+            )}
+          </Link>
+          {hasChildren && !collapsed && (
+            <button
+              type="button"
+              className={s.chevronBtn}
+              aria-label={`${c.sidebar.expandSection}: ${item.label}`}
+              aria-expanded={expanded}
+              onClick={() => toggleItemExpanded(item)}
+            >
+              <ChevronDown
+                aria-hidden="true"
+                className={expanded ? `${s.chevronIcon} ${s.chevronOpen}` : s.chevronIcon}
+              />
+            </button>
+          )}
+        </div>
+        {hasChildren && expanded && item.children && (
+          <div className={s.sub}>
+            {item.children.map((sub) => {
+              const subActive = sub.active(path);
+              return (
+                <Link
+                  key={sub.href}
+                  href={sub.href}
+                  prefetch={false}
+                  aria-current={subActive ? "page" : undefined}
+                  className={subActive ? `${s.subItem} ${s.subItemActive}` : s.subItem}
+                  onClick={() => setOpen(false)}
+                >
+                  {sub.label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </Fragment>
     );
   };
 
   return (
-    <div className={s.shell}>
+    <div className={collapsed ? `${s.shell} ${s.shellCollapsed}` : s.shell}>
       <header className={`${s.top} no-print`}>
         <button type="button" className={s.burger} aria-label={c.menu} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {open ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
         </button>
-        <Link href="/dashboard" prefetch={false} className={s.brand}>
+        <Link href={isStudentOnly ? "/analytics" : "/dashboard"} prefetch={false} className={s.brand}>
           <Image src="/mekty-icon.svg" alt="" width={40} height={40} priority />
           <span className={s.brandCopy}>
             <span className={s.brandName}>Mekty</span>
-            <span className={s.brandTag}>{c.cabinet}</span>
+            <span className={s.brandTag}>{sidebar.roleLabel}</span>
           </span>
         </Link>
-        <form action="/plans" role="search" className={s.search}>
-          <Search aria-hidden="true" className={s.searchIcon} />
-          <input name="q" type="search" aria-label={c.searchLabel} placeholder={c.search} className={s.searchInput} />
-        </form>
+        {!isStudentOnly ? (
+          <form action="/plans" role="search" className={s.search}>
+            <Search aria-hidden="true" className={s.searchIcon} />
+            <input name="q" type="search" aria-label={c.searchLabel} placeholder={c.search} className={s.searchInput} />
+          </form>
+        ) : (
+          <div />
+        )}
         <div className={s.topActions}>
           <Link
             href="/notifications"
@@ -123,13 +223,26 @@ export function AppShell({
               </span>
             )}
           </Link>
-          <Link href="/feedback" prefetch={false} className={s.round} aria-label={c.help}><CircleHelp aria-hidden="true" /></Link>
+          {hasSectionGuide && !isStudentOnly && (
+            <button
+              type="button"
+              onClick={() => setGuideReplayNonce((n) => n + 1)}
+              className={s.round}
+              title={locale === "kk" ? "Бөлім бойынша 3D-гид" : "3D-гид по текущему разделу"}
+              aria-label={locale === "kk" ? "Бөлім бойынша 3D-гид" : "3D-гид по разделу"}
+            >
+              <Box aria-hidden="true" />
+            </button>
+          )}
+          <Link href="/feedback" prefetch={false} className={s.round} aria-label={c.help}>
+            <CircleHelp aria-hidden="true" />
+          </Link>
           <details className={s.user}>
             <summary className={s.userButton}>
               <span className={s.avatar}>{initials(userName || userEmail)}</span>
               <span className={s.userCopy}>
                 <span className={s.userName}>{userName || userEmail}</span>
-                <span className={s.userRole}>{userEmail}</span>
+                <span className={s.userRole}>{sidebar.roleLabel}</span>
               </span>
               <ChevronDown aria-hidden="true" className={s.userChevron} />
             </summary>
@@ -139,46 +252,71 @@ export function AppShell({
       </header>
 
       <div className={s.body}>
-        <aside className={`${s.side} ${open ? s.sideOpen : ""} no-print`}>
+        <aside
+          className={`${s.side} ${open ? s.sideOpen : ""} ${collapsed ? s.sideCollapsed : ""} no-print`}
+          data-sidebar-role={sidebar.roleTone}
+        >
+          {/* Кнопка сворачивания сверху: всегда под рукой без скролла */}
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            className={s.collapseBtn}
+            aria-label={collapsed ? c.sidebar.expand : c.sidebar.collapse}
+            title={collapsed ? c.sidebar.expand : c.sidebar.collapse}
+          >
+            {collapsed ? (
+              <PanelLeftOpen aria-hidden="true" size={16} />
+            ) : (
+              <>
+                <PanelLeftClose aria-hidden="true" size={16} />
+                <span>{c.sidebar.collapse}</span>
+              </>
+            )}
+          </button>
+
+          {/* Карточка роли и QR 2FA статуса */}
+          {!collapsed && (
+            <div className={`${s.roleCard} ${s[`tone_${sidebar.roleTone}`]}`}>
+              <div className={s.roleCardCopy}>
+                <span className={s.roleBadge}>{sidebar.roleLabel}</span>
+                {schoolName && <span className={s.roleSchool}>{schoolName}</span>}
+              </div>
+              <span className={s.twoFaChip} title="Вход защищён QR-аутентификатором (2FA)">
+                <ShieldCheck aria-hidden="true" size={12} />
+                {c.sidebar.twoFaProtected}
+              </span>
+            </div>
+          )}
+
+          {/* Главная целевая кнопка создания урока / КСП (скрыта для учеников) */}
+          {sidebar.showCreateCta && (
+            <Link
+              href={sidebar.createCtaHref}
+              prefetch={false}
+              title={collapsed ? sidebar.createCtaLabel : undefined}
+              className={s.cta}
+              onClick={() => setOpen(false)}
+            >
+              <Plus aria-hidden="true" className={s.ctaIcon} />
+              {!collapsed && <span>{sidebar.createCtaLabel}</span>}
+            </Link>
+          )}
+
           <nav aria-label={c.menu} className={s.nav}>
-            {main.map((item) => (
-              <Fragment key={item.href}>
-                {renderItem(item)}
-                {item.href === "/plans" && item.active(path) && (
-                  <div className={s.sub}>
-                    {plansSub.map((sub) => (
-                      <Link key={sub.href} href={sub.href} prefetch={false} aria-current={sub.active(path) ? "page" : undefined} className={sub.active(path) ? `${s.subItem} ${s.subItemActive}` : s.subItem} onClick={() => setOpen(false)}>
-                        {sub.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-                {item.href === "/library" && item.active(path) && (
-                  <div className={s.sub}>
-                    {librarySub.map((sub) => (
-                      <Link key={sub.href} href={sub.href} prefetch={false} aria-current={sub.active(path) ? "page" : undefined} className={sub.active(path) ? `${s.subItem} ${s.subItemActive}` : s.subItem} onClick={() => setOpen(false)}>
-                        {sub.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-                {/* Разделы школы раскрываются под своим пунктом и только внутри него. */}
-                {item.href === "/school/dashboard" && item.active(path) && (
-                  <div className={s.sub}>
-                    {MORE_SECTIONS.map((section) => (
-                      <Link key={section.href} href={section.href} prefetch={false} aria-current={path.startsWith(section.href) ? "page" : undefined} className={path.startsWith(section.href) ? `${s.subItem} ${s.subItemActive}` : s.subItem} onClick={() => setOpen(false)}>
-                        {section.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </Fragment>
+            {sidebar.groups.map((group) => (
+              <section key={group.id} className={s.group} aria-label={group.label}>
+                {!collapsed && <p className={s.groupLabel}>{group.label}</p>}
+                {group.items.map(renderItem)}
+              </section>
             ))}
+
             <hr className={s.rule} />
-            {foot.map(renderItem)}
+
+            <div className={s.group}>{sidebar.footer.map(renderItem)}</div>
           </nav>
-          {/* На экране агента робот уже есть, а в школе меню длиннее: второй не нужен. */}
-          {!inSchool && (
+
+          {/* Компактный маскот только на развёрнутом меню вне школы и не для учеников */}
+          {!collapsed && !inSchool && !isStudentOnly && (
             <Link href="/school" prefetch={false} className={s.mascot} onClick={() => setOpen(false)}>
               <ThreeStage scene="robot" className={s.mascotModel} />
               <span className={s.mascotTitle}>{c.mascotTitle}</span>
@@ -187,8 +325,20 @@ export function AppShell({
           )}
         </aside>
         {open && <button type="button" aria-label={c.close} className={s.scrim} onClick={() => setOpen(false)} />}
-        <div className={s.content} data-shell-content>{children}{!inSchool && <BannerRobot path={path} />}<BrowserWarmup /></div>
+        <div className={s.content} data-shell-content>
+          {children}
+          {!inSchool && !isStudentOnly && <BannerRobot path={path} />}
+          <BrowserWarmup />
+        </div>
       </div>
+      {!isStudentOnly && (
+        <Section3DGuide
+          pathname={path}
+          userKey={userEmail || userName}
+          locale={locale}
+          replayNonce={guideReplayNonce}
+        />
+      )}
     </div>
   );
 }
@@ -206,12 +356,23 @@ function BannerRobot({ path }: { path: string }) {
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let raf1 = 0;
+    let raf2 = 0;
     const mount = () => {
-      timer = setTimeout(() => {
-        if (cancelled) return;
-        const header = [...document.querySelectorAll(`[data-shell-content] ${PAGE_HEADER}`)].find((el) => el.querySelector("h1")) ?? null;
-        setHost(header);
-      }, 150);
+      // Двойной rAF + пауза после load гарантируют, что потоковые Suspense-границы
+      // страницы полностью завершили гидрацию до вставки портала в <header>.
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          timer = setTimeout(() => {
+            if (cancelled) return;
+            const header =
+              [...document.querySelectorAll(`[data-shell-content] ${PAGE_HEADER}`)].find(
+                (el) => el.querySelector("h1"),
+              ) ?? null;
+            setHost(header);
+          }, 350);
+        });
+      });
     };
     if (document.readyState === "complete") {
       mount();
@@ -220,6 +381,8 @@ function BannerRobot({ path }: { path: string }) {
     }
     return () => {
       cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
       if (timer) clearTimeout(timer);
       window.removeEventListener("load", mount);
     };

@@ -46,21 +46,38 @@ const MAX_ASSIGNMENTS = 1000;
 export async function getTeacherGradebook(ownerId: string): Promise<GradebookData> {
   const db = await getDb();
 
-  // Получаем все попытки учителя с информацией о выдачах
-  const attempts = await db
-    .collection<AttemptDoc>(COL.assignmentAttempts)
-    .find({ owner_id: ownerId })
-    .sort({ created_at: -1 })
-    .limit(MAX_ATTEMPTS)
-    .toArray();
+  // Получаем попытки и выдачи учителя ПАРАЛЛЕЛЬНО с узкими проекциями (без тяжёлых массивов tasks/answers).
+  const [attempts, assignments] = await Promise.all([
+    db
+      .collection<AttemptDoc>(COL.assignmentAttempts)
+      .find(
+        { owner_id: ownerId },
+        {
+          projection: {
+            assignment_id: 1,
+            student_name: 1,
+            display_name: 1,
+            score: 1,
+            max_score: 1,
+            attempts: 1,
+            created_at: 1,
+            updated_at: 1,
+          },
+        },
+      )
+      .sort({ created_at: -1 })
+      .limit(MAX_ATTEMPTS)
+      .toArray(),
+    db
+      .collection<AssignmentDoc>(COL.assignments)
+      .find(
+        { owner_id: ownerId },
+        { projection: { title: 1, subject: 1, grade: 1 } },
+      )
+      .limit(MAX_ASSIGNMENTS)
+      .toArray(),
+  ]);
   const rowsTruncated = attempts.length >= MAX_ATTEMPTS;
-
-  // Получаем все выдачи учителя для обогащения данных
-  const assignments = await db
-    .collection<AssignmentDoc>(COL.assignments)
-    .find({ owner_id: ownerId })
-    .limit(MAX_ASSIGNMENTS)
-    .toArray();
 
   const assignmentMap = new Map(assignments.map((a) => [a._id?.toHexString() ?? "", a]));
 

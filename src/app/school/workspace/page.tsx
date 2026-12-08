@@ -1,8 +1,11 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { isMongoConfigured } from "@/lib/mongo";
+import { getOrInitOs2faStatus } from "@/lib/security/os-totp";
 import { sysInfo } from "@/lib/school/sys-info";
 import { SchoolWorkspace, type OsTab } from "@/components/school/school-workspace";
 import { Workspace } from "@/components/workspace/workspace";
+import { Os2faGate } from "@/components/workspace/os-2fa-gate";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Рабочая область — Mekty" };
@@ -21,6 +24,13 @@ export default async function WorkspacePage({
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/school/workspace");
+
+  if (isMongoConfigured()) {
+    const twoFactor = await getOrInitOs2faStatus(user.id, user.email);
+    if (!twoFactor.unlocked) {
+      return <Os2faGate initialStatus={twoFactor} userEmail={user.email} />;
+    }
+  }
 
   const sp = await searchParams;
   if (sp.mode === "desktop" || sp.os === "computer-use" || Boolean(sp.app)) {

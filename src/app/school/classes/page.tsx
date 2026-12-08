@@ -10,6 +10,7 @@ import { schoolApprovalCopy } from "@/lib/school-approval-copy";
 import { ClassAssignmentManager } from "@/components/school/class-assignment-manager";
 import { PersonalClassesView } from "@/components/school/personal-school-views";
 import { getTeacherJournalAnalytics } from "@/lib/journal";
+import { formatSubgroupLabel } from "@/lib/bilimclass-sync";
 import { NoSchool } from "@/components/school/no-school";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Users } from "lucide-react";
@@ -46,11 +47,12 @@ export default async function ClassesPage() {
   const teacherOptions = schoolMembers
     .filter((item) => item.role === "teacher")
     .map((item) => ({ user_id: item.user_id, full_name: item.full_name, role: "teacher" as const }));
-  const byClass = new Map<string, { total: number; boys: number; girls: number }>();
+  const byClass = new Map<string, { total: number; boys: number; girls: number; subgroups: Map<string, number> }>();
   for (const s of students) {
-    const c = byClass.get(s.class_name) ?? { total: 0, boys: 0, girls: 0 };
+    const c = byClass.get(s.class_name) ?? { total: 0, boys: 0, girls: 0, subgroups: new Map() };
     c.total += 1;
     if (s.gender === "M") c.boys += 1; else c.girls += 1;
+    if (s.subgroup) c.subgroups.set(s.subgroup, (c.subgroups.get(s.subgroup) ?? 0) + 1);
     byClass.set(s.class_name, c);
   }
   const classes = [...byClass.entries()].sort(([a], [b]) => a.localeCompare(b, locale === "kk" ? "kk" : "ru", { numeric: true }));
@@ -75,9 +77,25 @@ export default async function ClassesPage() {
                 <CardTitle className="text-lg">{name}</CardTitle>
                 <CardDescription className="flex items-center gap-1.5"><Users className="size-3.5" /> {c.total < 5 ? labels.smallGroup : `${c.total} ${labels.studentsCount}`}</CardDescription>
               </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                {c.total < 5 ? null : <span>{c.boys} {labels.boys} · {c.girls} {labels.girls}</span>}
-                <Link href={`/school/students?class=${encodeURIComponent(name)}`} className="ml-2 editorial-link font-semibold text-primary">{labels.openClass}</Link>
+              <CardContent className="space-y-1.5 text-xs text-muted-foreground">
+                <div>
+                  {c.total < 5 ? null : <span>{c.boys} {labels.boys} · {c.girls} {labels.girls}</span>}
+                  <Link href={`/school/students?class=${encodeURIComponent(name)}`} className="ml-2 editorial-link font-semibold text-primary">{labels.openClass}</Link>
+                  <Link href={`/gradebook?class=${encodeURIComponent(name)}`} className="ml-2 editorial-link font-semibold text-primary">Журнал →</Link>
+                </div>
+                {c.subgroups.size > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {[...c.subgroups.entries()].map(([sg, count]) => (
+                      <Link
+                        key={sg}
+                        href={`/gradebook?class=${encodeURIComponent(name)}&subgroup=${encodeURIComponent(sg)}`}
+                        className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] hover:border-primary/40 hover:text-primary"
+                      >
+                        {formatSubgroupLabel(sg, locale === "kk" ? "kz" : "ru")}: {count}
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </CardContent>
             </Card>
           ))}

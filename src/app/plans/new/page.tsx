@@ -75,7 +75,14 @@ export default async function NewPlanPage({ searchParams }: { searchParams: Prom
       <PlanForm
         key={selected?.key ?? "manual"}
         subjects={subjects}
-        classes={classes.map((c) => ({ id: c.id, name: c.name }))}
+        classes={classes.map((c) => ({
+          id: c.id,
+          name: c.name,
+          studentsCount: c.studentsCount,
+          boysCount: c.boysCount,
+          girlsCount: c.girlsCount,
+          subgroupsCount: c.subgroups.length,
+        }))}
         initialPlan={initialPlan}
         exampleKey={selected?.key}
       />

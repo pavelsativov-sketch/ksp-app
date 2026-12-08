@@ -11,6 +11,8 @@ interface Member {
   role: SchoolRole;
   subject?: string;
   granted_permissions?: SchoolPermission[];
+  class_name?: string;
+  student_key?: string;
 }
 
 interface Copy {
@@ -37,10 +39,17 @@ export function SchoolMemberManager({
   labels: Copy;
 }) {
   const [members, setMembers] = useState(initialMembers);
-  const [drafts, setDrafts] = useState<Record<string, { role: Exclude<SchoolRole, "director">; grants: SchoolPermission[] }>>(() =>
+  const [drafts, setDrafts] = useState<
+    Record<string, { role: Exclude<SchoolRole, "director">; grants: SchoolPermission[]; class_name: string; student_key: string }>
+  >(() =>
     Object.fromEntries(initialMembers.filter((member) => member.role !== "director").map((member) => [
       member.user_id,
-      { role: member.role as Exclude<SchoolRole, "director">, grants: member.granted_permissions ?? [] },
+      {
+        role: member.role as Exclude<SchoolRole, "director">,
+        grants: member.granted_permissions ?? [],
+        class_name: member.class_name ?? "",
+        student_key: member.student_key ?? "",
+      },
     ])),
   );
   const [busyId, setBusyId] = useState("");
@@ -48,7 +57,10 @@ export function SchoolMemberManager({
   const [error, setError] = useState("");
   const endpoint = `/api/school/${schoolId}/members`;
 
-  function patchDraft(userId: string, patch: Partial<{ role: Exclude<SchoolRole, "director">; grants: SchoolPermission[] }>) {
+  function patchDraft(
+    userId: string,
+    patch: Partial<{ role: Exclude<SchoolRole, "director">; grants: SchoolPermission[]; class_name: string; student_key: string }>,
+  ) {
     setDrafts((current) => ({ ...current, [userId]: { ...current[userId], ...patch } }));
   }
 
@@ -66,11 +78,23 @@ export function SchoolMemberManager({
           user_id: member.user_id,
           role: draft.role,
           granted_permissions: draft.role === "admin" ? draft.grants : [],
+          ...(draft.role === "student"
+            ? {
+                class_name: draft.class_name.trim() || undefined,
+                student_key: draft.student_key.trim() || undefined,
+              }
+            : {}),
         }),
       });
       if (!response.ok) throw new Error(labels.error);
       setMembers((current) => current.map((item) => item.user_id === member.user_id
-        ? { ...item, role: draft.role, granted_permissions: draft.role === "admin" ? draft.grants : [] }
+        ? {
+            ...item,
+            role: draft.role,
+            granted_permissions: draft.role === "admin" ? draft.grants : [],
+            class_name: draft.role === "student" ? draft.class_name.trim() || undefined : undefined,
+            student_key: draft.role === "student" ? draft.student_key.trim() || undefined : undefined,
+          }
         : item));
       setMessage(labels.saved);
     } catch (reason) {
@@ -113,23 +137,56 @@ export function SchoolMemberManager({
               <p className="mt-1 text-sm text-muted-foreground">{labels.roleLabels.director}</p>
             </li>;
           }
-          const draft = drafts[member.user_id] ?? { role: member.role, grants: member.granted_permissions ?? [] };
+          const draft = drafts[member.user_id] ?? {
+            role: member.role,
+            grants: member.granted_permissions ?? [],
+            class_name: member.class_name ?? "",
+            student_key: member.student_key ?? "",
+          };
           const saving = busyId === member.user_id;
           return <li key={member.user_id} className="space-y-3 rounded-xl border border-border bg-surface p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate font-medium">{member.full_name}{member.subject ? <span className="text-muted-foreground"> · {member.subject}</span> : null}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{labels.roleLabels[member.role]}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {labels.roleLabels[member.role]}
+                  {member.role === "student" && member.class_name ? ` · ${member.class_name}` : ""}
+                </p>
               </div>
               <label className="grid min-w-40 gap-1 text-sm">
                 <span>{labels.role}</span>
                 <select aria-label={`${labels.role}: ${member.full_name}`} className="min-h-11 rounded-md border border-input bg-background px-3" value={draft.role} onChange={(event) => patchDraft(member.user_id, { role: event.target.value as Exclude<SchoolRole, "director"> })}>
+                  <option value="student">{labels.roleLabels.student}</option>
                   <option value="teacher">{labels.roleLabels.teacher}</option>
                   <option value="deputy">{labels.roleLabels.deputy}</option>
                   <option value="admin">{labels.roleLabels.admin}</option>
                 </select>
               </label>
             </div>
+            {draft.role === "student" && (
+              <div className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2">
+                <label className="grid gap-1 text-xs">
+                  <span className="font-medium text-muted-foreground">Класс ученика (напр. 7А)</span>
+                  <input
+                    type="text"
+                    value={draft.class_name}
+                    onChange={(event) => patchDraft(member.user_id, { class_name: event.target.value })}
+                    placeholder="7А"
+                    className="min-h-10 rounded-md border border-input bg-background px-3 text-sm"
+                  />
+                </label>
+                <label className="grid gap-1 text-xs">
+                  <span className="font-medium text-muted-foreground">Ключ ученика (для личной аналитики)</span>
+                  <input
+                    type="text"
+                    value={draft.student_key}
+                    onChange={(event) => patchDraft(member.user_id, { student_key: event.target.value })}
+                    placeholder="ivanov-a"
+                    className="min-h-10 rounded-md border border-input bg-background px-3 text-sm"
+                  />
+                </label>
+              </div>
+            )}
             {draft.role === "admin" && <fieldset aria-label={`${labels.permissions}: ${member.full_name}`} className="rounded-lg border border-border p-3">
               <legend className="px-1 text-sm font-medium">{labels.permissions}</legend>
               <div className="grid gap-2 sm:grid-cols-2">

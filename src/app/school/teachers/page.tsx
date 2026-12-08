@@ -24,16 +24,24 @@ export default async function TeachersPage() {
   const canList = hasSchoolPermission(member.role, member.granted_permissions, "school:members:list");
   const canManage = hasSchoolPermission(member.role, member.granted_permissions, "school:members:manage");
   const members = canList ? await getSchoolMembers(schoolId) : [member];
-  const roleOrder: Record<string, number> = { director: 0, admin: 1, deputy: 2, teacher: 3 };
+  const roleOrder: Record<string, number> = { director: 0, admin: 1, deputy: 2, teacher: 3, student: 4 };
   const sorted = [...members].sort((a, b) => (roleOrder[a.role] ?? 9) - (roleOrder[b.role] ?? 9) || a.full_name.localeCompare(b.full_name, locale === "kk" ? "kk" : "ru"));
-  const managerMembers = sorted.map(({ user_id, full_name, role, subject, granted_permissions }) => ({ user_id, full_name, role, subject, granted_permissions }));
+  const managerMembers = sorted.map(({ user_id, full_name, role, subject, granted_permissions, class_name, student_key }) => ({
+    user_id,
+    full_name,
+    role,
+    subject,
+    granted_permissions,
+    class_name,
+    student_key,
+  }));
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-8 md:px-6">
       <header className="mb-6">
         <p className="editorial-kicker">{labels.collective}</p>
         <h1 className="editorial-display mt-1 text-3xl">{labels.teachersTitle}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{members.length} {labels.membersCount}{member.role === "director" ? <> · {labels.schoolJoinCode}: <span className="tabular-nums">{school.code}</span></> : null}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{members.length} {labels.membersCount}{canManage ? <> · {labels.schoolJoinCode}: <span className="tabular-nums">{school.code}</span></> : null}</p>
       </header>
 
       {canManage && <section className="mb-6 rounded-xl border border-border bg-surface p-4"><h2 className="font-semibold">{labels.membersTitle}</h2><p className="mb-4 mt-1 text-sm text-muted-foreground">{labels.membersDescription}</p><SchoolMemberManager schoolId={schoolId} initialMembers={managerMembers} labels={labels} /></section>}

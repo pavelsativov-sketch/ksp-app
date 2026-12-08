@@ -3,6 +3,7 @@
  */
 
 import { getDb, COL, toObjectId } from "@/lib/mongo";
+import { getServerCache } from "@/lib/perf/ttl-cache";
 import { kspContentSchema } from "@/lib/validation/ksp";
 import { emptyKsp } from "@/lib/types/ksp";
 import type {
@@ -109,14 +110,18 @@ export async function getAccessiblePlan(
   return null;
 }
 
+const SUBJECTS_CACHE_TTL_MS = 10 * 60_000;
+
 export async function listSubjects(): Promise<SubjectRow[]> {
-  const db = await getDb();
-  const docs = await db
-    .collection<SubjectDoc>(COL.subjects)
-    .find()
-    .sort({ name_ru: 1 })
-    .toArray();
-  return docs.map(toSubjectRow);
+  return getServerCache().getOrLoad("subjects:all", SUBJECTS_CACHE_TTL_MS, async () => {
+    const db = await getDb();
+    const docs = await db
+      .collection<SubjectDoc>(COL.subjects)
+      .find()
+      .sort({ name_ru: 1 })
+      .toArray();
+    return docs.map(toSubjectRow);
+  });
 }
 
 interface SubjectDoc {

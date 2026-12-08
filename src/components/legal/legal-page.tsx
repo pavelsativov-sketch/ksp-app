@@ -1,31 +1,44 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
-/** Реквизиты оператора. Пока не заполнены владельцем — показываются как явные заглушки. */
+/**
+ * Реквизиты оператора берутся из переменных окружения (Vercel / .env),
+ * чтобы не хардкодить юридические данные в репозитории и не публиковать фиктивные реквизиты.
+ * Перед коммерческим запуском задайте LEGAL_OPERATOR_* в окружении.
+ */
 export const OPERATOR = {
-  name: "[НАИМЕНОВАНИЕ ОПЕРАТОРА — заполнить]",
-  bin: "[БИН/ИИН — заполнить]",
-  address: "[ЮРИДИЧЕСКИЙ АДРЕС — заполнить]",
-  email: "[EMAIL ДЛЯ ОБРАЩЕНИЙ — заполнить]",
-} as const;
+  name: process.env.LEGAL_OPERATOR_NAME?.trim() || "[НАИМЕНОВАНИЕ ОПЕРАТОРА — задать LEGAL_OPERATOR_NAME]",
+  bin: process.env.LEGAL_OPERATOR_BIN?.trim() || "[БИН/ИИН — задать LEGAL_OPERATOR_BIN]",
+  address: process.env.LEGAL_OPERATOR_ADDRESS?.trim() || "[ЮРИДИЧЕСКИЙ АДРЕС — задать LEGAL_OPERATOR_ADDRESS]",
+  email: process.env.LEGAL_OPERATOR_EMAIL?.trim() || "[EMAIL ДЛЯ ОБРАЩЕНИЙ — задать LEGAL_OPERATOR_EMAIL]",
+  updatedDate: process.env.LEGAL_UPDATED_DATE?.trim() || "2026-12-08 (требует подтверждения юристом)",
+};
 
-export function LegalPage({ title, updated, children }: { title: string; updated: string; children: React.ReactNode }) {
+export function LegalPage({
+  title,
+  updated,
+  children,
+}: {
+  title: string;
+  updated: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="app-shell py-12 md:py-16">
-      <article className="mx-auto max-w-3xl">
-        <p className="editorial-kicker">Mekty · правовые документы</p>
-        <h1 className="editorial-display mt-4 text-3xl leading-tight sm:text-4xl">{title}</h1>
-        <p className="mt-3 text-sm text-graphite">Редакция от {updated}</p>
-        <div role="note" className="mt-6 rounded-xl border border-line bg-muted p-4 text-sm leading-6">
-          <b>Шаблон документа.</b> Текст подготовлен как шаблон и должен быть проверен юристом до публичного запуска.
-          Значения в квадратных скобках — заглушки: оператор должен указать свои реквизиты.
-        </div>
-        <div className="mt-8 space-y-4 text-base leading-7 [&_h2]:mt-10 [&_h2]:text-xl [&_h2]:font-semibold [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-6 [&_a]:underline">
-          {children}
-        </div>
-        <p className="mt-12 text-sm text-graphite">
-          <Link href="/privacy" className="underline">Политика конфиденциальности</Link> · <Link href="/terms" className="underline">Пользовательское соглашение</Link>
-        </p>
+    <div className="mx-auto max-w-3xl px-4 py-12 md:px-6 md:py-16">
+      <p className="editorial-kicker">Документы</p>
+      <h1 className="editorial-display mt-3 text-4xl">{title}</h1>
+      <p className="mt-2 text-xs text-muted-foreground">Редакция от {updated}</p>
+
+      <article className="mt-8 space-y-6 text-sm leading-relaxed text-foreground [&_h2]:pt-4 [&_h2]:font-serif [&_h2]:text-xl [&_h2]:font-semibold [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5 [&_a]:underline [&_a]:underline-offset-4">
+        {children}
       </article>
+
+      <div className="mt-12 flex flex-wrap gap-6 border-t border-border pt-6 text-xs text-muted-foreground">
+        <Link href="/privacy" className="hover:text-foreground">Политика конфиденциальности</Link>
+        <Link href="/privacy/access" className="hover:text-foreground">Кто видит данные</Link>
+        <Link href="/terms" className="hover:text-foreground">Пользовательское соглашение</Link>
+        <Link href="/" className="hover:text-foreground">На главную</Link>
+      </div>
     </div>
   );
 }

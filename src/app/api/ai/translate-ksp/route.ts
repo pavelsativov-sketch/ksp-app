@@ -11,6 +11,7 @@ import { kspContentSchema } from "@/lib/validation/ksp";
 import { localObjectives, localTupObjectives } from "@/lib/goso/local";
 import { isMongoConfigured } from "@/lib/mongo";
 import { findObjectives, getSubjectByName } from "@/lib/plans-repo";
+import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
@@ -114,6 +115,13 @@ export async function POST(request: Request) {
   }
 
   const { targetLanguage, grade, subject, title, section, content } = parsed.data;
+  const guard = await guardAiRequest({
+    userId: auth.user.id,
+    text: [subject, title, section, JSON.stringify(content).slice(0, 2000)].filter(Boolean).join("\n"),
+    endpoint: "/api/ai/translate-ksp",
+    lang: targetLanguage === "kz" ? "kk" : "ru",
+  });
+  if (!guard.allowed) return guardErrorResponse(guard);
   const rawObjectives = Array.isArray(content.learningObjectives)
     ? (content.learningObjectives as Array<{ code?: string; text?: string }>).map((o) => ({
         code: String(o?.code ?? "").trim(),

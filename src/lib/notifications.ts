@@ -1,9 +1,10 @@
 import "server-only";
 import type { ObjectId, Filter } from "mongodb";
 import { COL, getDb, toObjectId } from "@/lib/mongo";
+import { getServerCache } from "@/lib/perf/ttl-cache";
 import { hasSchoolPermission } from "@/lib/school/role-matrix";
 import type { SchoolMemberDoc } from "@/lib/school";
-import type { AppNotificationKind, AppNotificationView } from "@/lib/notification-types";
+import type { AppNotificationKind, AppNotificationParams, AppNotificationView } from "@/lib/notification-types";
 export type { AppNotificationKind, AppNotificationView } from "@/lib/notification-types";
 
 export interface AppNotificationDoc {
@@ -13,6 +14,7 @@ export interface AppNotificationDoc {
   href: string;
   dedupe_key: string;
   school_id?: string;
+  params?: AppNotificationParams;
   created_at: Date;
   read_at?: Date | null;
 }
@@ -23,6 +25,7 @@ interface PendingNotification {
   href: string;
   dedupe_key: string;
   school_id?: string;
+  params?: AppNotificationParams;
   created_at?: Date;
 }
 
@@ -43,6 +46,8 @@ export async function enqueueNotifications(pending: PendingNotification[]): Prom
         upsert: true,
       },
     })), { ordered: false });
+    const cache = getServerCache();
+    for (const item of docs) cache.invalidate(`notif:unread:${item.user_id}`);
   } catch {
     // Notification delivery is best effort and must not roll back the user's
     // already-committed plan or assignment action.
@@ -91,6 +96,67 @@ export async function enqueueApprovalOwnerNotice(
   }]);
 }
 
+/**
+ * Уведомление администрации школы (Руководитель, Замы) и/или Модераторов Платформы
+ * при срабатывании AI-цензуры, попытке обхода промпта или временной блокировке (3.1).
+ * Не содержит текста запроса или персональных данных ученика.
+ */
+export async function enqueueAiSafetyAlert(params: {
+  incidentId: string;
+  actorUserId: string;
+  schoolIds?: string[];
+  notifySchoolAdmins: boolean;
+  notifyPlatformModerators: boolean;
+  platformModeratorIds?: string[];
+}): Promise<number> {
+  const pending: PendingNotification[] = [];
+  const notified = new Set<string>();
+
+  if (params.notifySchoolAdmins && params.schoolIds?.length) {
+    try {
+      const db = await getDb();
+      const members = await db.collection<SchoolMemberDoc>(COL.schoolMembers)
+        .find({ school_id: { $in: params.schoolIds } })
+        .toArray();
+      for (const member of members) {
+        if (member.user_id === params.actorUserId) continue;
+        if (!hasSchoolPermission(member.role, member.granted_permissions, "school:safety:review")) continue;
+        const key = `${member.user_id}:${member.school_id}`;
+        if (notified.has(key)) continue;
+        notified.add(key);
+        pending.push({
+          user_id: member.user_id,
+          kind: "ai_safety_alert",
+          href: `/school/safety?school=${encodeURIComponent(member.school_id)}`,
+          school_id: member.school_id,
+          dedupe_key: `ai-safety:${params.incidentId}:school:${member.school_id}`,
+        });
+      }
+    } catch {
+      /* best effort */
+    }
+  }
+
+  if (params.notifyPlatformModerators && params.platformModeratorIds?.length) {
+    for (const modId of params.platformModeratorIds) {
+      if (modId === params.actorUserId) continue;
+      if (notified.has(`platform:${modId}`)) continue;
+      notified.add(`platform:${modId}`);
+      pending.push({
+        user_id: modId,
+        kind: "ai_safety_alert",
+        href: `/admin/moderation?incident=${encodeURIComponent(params.incidentId)}`,
+        dedupe_key: `ai-safety:${params.incidentId}:platform`,
+      });
+    }
+  }
+
+  if (pending.length) {
+    await enqueueNotifications(pending);
+  }
+  return pending.length;
+}
+
 export async function listNotifications(userId: string): Promise<{ notifications: AppNotificationView[]; unreadCount: number }> {
   const db = await getDb();
   const collection = db.collection<AppNotificationDoc>(COL.notifications);
@@ -105,18 +171,23 @@ export async function listNotifications(userId: string): Promise<{ notifications
       href: validInternalHref(doc.href) ? doc.href : "/notifications",
       created_at: doc.created_at.toISOString(),
       read_at: doc.read_at?.toISOString() ?? null,
+      ...(doc.params ? { params: doc.params } : {}),
     }] : []),
     unreadCount,
   };
 }
 
+const UNREAD_CACHE_TTL_MS = 15_000;
+
 export async function getUnreadNotificationCount(userId: string): Promise<number> {
   if (!userId) return 0;
   try {
-    const db = await getDb();
-    return await db.collection<AppNotificationDoc>(COL.notifications).countDocuments({
-      user_id: userId,
-      read_at: null,
+    return await getServerCache().getOrLoad(`notif:unread:${userId}`, UNREAD_CACHE_TTL_MS, async () => {
+      const db = await getDb();
+      return db.collection<AppNotificationDoc>(COL.notifications).countDocuments({
+        user_id: userId,
+        read_at: null,
+      });
     });
   } catch {
     return 0;
@@ -129,4 +200,5 @@ export async function markNotificationsRead(userId: string, ids?: string[]): Pro
   const filter: Filter<AppNotificationDoc> = { user_id: userId, read_at: null };
   if (ids) filter._id = { $in: ids.map(toObjectId).filter((id): id is NonNullable<typeof id> => id !== null) };
   await collection.updateMany(filter, { $set: { read_at: new Date() } });
+  getServerCache().invalidate(`notif:unread:${userId}`);
 }

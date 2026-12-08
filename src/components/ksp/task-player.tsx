@@ -258,10 +258,10 @@ function ResultBanner({ result }: { result: TaskResult }) {
   return (
     <div
       className={
-        "flex items-start gap-2 p-2 rounded border transition-colors " +
+        "flex items-start gap-2.5 rounded-xl border p-3 transition-colors " +
         (result.isCorrect
-          ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-          : "bg-warning-soft border-warning/40 text-warning")
+          ? "border-success/40 bg-success-soft text-success"
+          : "border-warning/40 bg-warning-soft text-warning")
       }
     >
       {result.isCorrect ? (
@@ -379,10 +379,10 @@ function McqInput({
         <label
           key={i}
           className={
-            "flex cursor-pointer items-center gap-2 border p-3 transition-colors " +
-              (answer.selectedIndex === i
-              ? "border-primary bg-danger-soft"
-              : "border-border bg-white hover:bg-muted")
+            "flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-foreground transition-colors " +
+            (answer.selectedIndex === i
+              ? "border-primary bg-primary-soft ring-1 ring-primary/30"
+              : "border-border bg-surface hover:border-border-strong hover:bg-muted/60")
           }
         >
           <input
@@ -390,8 +390,9 @@ function McqInput({
             disabled={disabled}
             checked={answer.selectedIndex === i}
             onChange={() => onChange({ type: "MCQ", selectedIndex: i })}
+            className="mt-0.5 accent-primary"
           />
-          <span className="text-sm">
+          <span className="text-sm leading-relaxed">
             {task.options[i] ? <MathText text={task.options[i]} /> : <em className="text-muted-foreground">—</em>}
           </span>
         </label>
@@ -566,7 +567,7 @@ function MatchingInput({
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-      <div className="grid grid-cols-[1fr_1fr] gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <p className="text-xs uppercase tracking-wider text-muted-foreground">Слева</p>
           {task.left.map((item, i) => (
@@ -622,8 +623,8 @@ function LeftSlot({
     <div
       ref={setNodeRef}
       className={
-        "min-h-[50px] p-2 rounded border-2 border-dashed transition-colors " +
-        (isOver ? "border-border-strong bg-muted" : "border-border bg-white")
+        "min-h-[54px] rounded-xl border-2 border-dashed p-2.5 text-foreground transition-colors " +
+        (isOver ? "border-primary bg-primary-soft/60" : "border-border bg-surface")
       }
     >
       {children}
@@ -671,9 +672,8 @@ function DraggableRight({
       {...listeners}
       {...attributes}
       className={
-        "flex items-center gap-2 px-2 py-1.5 rounded border bg-white text-sm " +
-        (disabled ? "cursor-default" : "cursor-grab active:cursor-grabbing") +
-        " border-border shadow-sm"
+        "flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-2 text-sm text-foreground shadow-sm " +
+        (disabled ? "cursor-default" : "cursor-grab active:cursor-grabbing hover:border-primary")
       }
     >
       <GripVertical className="w-4 h-4 text-muted-foreground shrink-0" />
@@ -757,8 +757,8 @@ function SortableItem({
       ref={setNodeRef}
       style={style}
       className={
-        "flex items-center gap-2 p-2 rounded border bg-white touch-none " +
-        (disabled ? "border-border" : "border-border shadow-sm")
+        "flex items-center gap-2.5 rounded-xl border bg-surface p-3 text-foreground touch-none " +
+        (disabled ? "border-border" : "border-border shadow-sm hover:border-border-strong")
       }
     >
       <button

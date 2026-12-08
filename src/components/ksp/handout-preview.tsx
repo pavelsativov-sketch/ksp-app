@@ -186,7 +186,7 @@ function TaskBodyContent({ task, language, onLinkChange }: {
       return (
         <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           {(task.options ?? []).map((opt, i) => (
-            <div key={i} className="flex items-center gap-2 border border-border rounded px-2 py-1 text-sm bg-white">
+            <div key={i} className="flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground">
               <span className={`font-bold ${NAVY}`}>{optionLetter(i)})</span>
               <span><MathText text={opt} /></span>
             </div>
@@ -207,10 +207,10 @@ function TaskBodyContent({ task, language, onLinkChange }: {
         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
           {options.map((opt, i) => (
             <div key={i} className="contents">
-              <div className="border border-border rounded px-2 py-1 bg-white">
+              <div className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-foreground">
                 <b className={NAVY}>{i + 1}.</b> <MathText text={opt} />
               </div>
-              <div className="border border-border rounded px-2 py-1 bg-white">
+              <div className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-foreground">
                 <b className={NAVY}>{optionLetter(i)})</b> <MathText text={pairs[i] ?? ""} />
               </div>
             </div>
@@ -265,7 +265,7 @@ function TaskBodyContent({ task, language, onLinkChange }: {
         <>
           <div className="mt-2 space-y-1.5">
             {(task.options ?? []).map((opt, i) => (
-              <div key={i} className="flex items-center gap-2 border border-border rounded px-2 py-1 text-sm bg-white">
+              <div key={i} className="flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground">
                 <span className={`font-bold ${NAVY}`}>☐</span>
                 <span>{opt}</span>
               </div>
@@ -350,7 +350,7 @@ function TaskBodyContent({ task, language, onLinkChange }: {
           {["😊", "😐", "🙁"].map((smile, i) => (
             <div key={i} className="text-center">
               <div className="text-3xl">{smile}</div>
-              <div className="text-xs mt-1 border border-border rounded px-2 py-0.5 bg-white">
+              <div className="mt-1 rounded border border-border bg-surface px-2 py-0.5 text-xs text-foreground">
                 ☐ {task.reflectionOptions?.[i] ?? (language === "kz" ? ["Барлығын түсіндім", "Сұрағым бар", "Көмек керек"][i] : ["Всё понял(а)", "Есть сомнения", "Нужна помощь"][i])}
               </div>
             </div>
@@ -361,7 +361,7 @@ function TaskBodyContent({ task, language, onLinkChange }: {
       return (
         <div className="mt-2 flex items-start gap-3">
           {/* Рамка под QR-код: печатается, ученик сканирует с листа */}
-          <div className="w-20 h-20 shrink-0 border-2 border-dashed border-ink rounded flex items-center justify-center text-[10px] text-center text-muted-foreground bg-white">
+          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded border-2 border-dashed border-ink bg-surface text-center text-[10px] text-muted-foreground">
             QR-код{task.link ? "" : ` ${label.qrSuffix}`}
           </div>
           <div className="text-sm flex-1">
@@ -390,7 +390,7 @@ function TaskBodyContent({ task, language, onLinkChange }: {
       );
     case "creative":
       return (
-        <div className="mt-2 h-36 rounded border-2 border-dashed border-ink bg-white flex items-center justify-center text-xs text-muted-foreground">
+        <div className="mt-2 flex h-36 items-center justify-center rounded border-2 border-dashed border-ink bg-surface text-xs text-muted-foreground">
           {label.workField}
         </div>
       );
@@ -441,7 +441,7 @@ function TaskBodyContent({ task, language, onLinkChange }: {
           <div className="mt-2 rounded border border-border bg-primary-soft px-3 py-2 text-sm">
             {items.map((item, i) => (
               <div key={i} className="flex gap-2 py-0.5">
-                <span className="w-6 shrink-0 rounded border border-border bg-white text-center text-xs leading-5">
+                <span className="w-6 shrink-0 rounded border border-border bg-surface text-center text-xs leading-5 text-foreground">
                   {i + 1}
                 </span>
                 <span>{item}</span>
@@ -464,7 +464,7 @@ function TaskBodyContent({ task, language, onLinkChange }: {
         <>
           <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-sm">
             {items.map((item, i) => (
-              <div key={i} className="flex items-center gap-2 border border-border rounded px-2 py-1 bg-white">
+              <div key={i} className="flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-foreground">
                 <span className={`font-bold ${NAVY}`}>☐</span>
                 <span>{item}</span>
               </div>
@@ -571,7 +571,7 @@ function WorksheetView({
         <summary className="bg-muted text-foreground px-4 py-2 font-bold text-sm cursor-pointer hover:bg-muted">
           {copy.answerDetails}
         </summary>
-        <div className="p-4 bg-white space-y-4">
+        <div className="space-y-4 bg-surface p-4 text-foreground">
           {settings.showAnswers && (
           <div>
           <h4 className="font-bold text-sm mb-2 text-ink">{copy.answers}</h4>
@@ -668,7 +668,7 @@ function CrosswordView({ puzzle }: { puzzle: Crossword }) {
                 {row.map((cell, c) => (
                   <td
                     key={c}
-                    className={`w-7 h-7 border text-center text-sm font-bold ${cell ? "border-ink bg-white" : "border-transparent"}`}
+                    className={`w-7 h-7 border text-center text-sm font-bold ${cell ? "border-ink bg-surface text-foreground" : "border-transparent"}`}
                   >
                     {cell && filled.has(`${r},${c}`) ? (
                       <span className="text-[10px] text-muted-foreground">{puzzle.numbers.find((n) => n.row === r && n.col === c)?.number}</span>
@@ -713,7 +713,7 @@ function CrosswordView({ puzzle }: { puzzle: Crossword }) {
         <summary className="bg-muted text-foreground px-4 py-2 font-bold text-sm cursor-pointer hover:bg-muted">
           {label.answers}
         </summary>
-        <div className="p-4 bg-white text-sm space-y-1">
+        <div className="space-y-1 bg-surface p-4 text-sm text-foreground">
           {puzzle.placed.map((w) => (
             <div key={`${w.direction}${w.number}`}>
               <b>{w.number}.</b> {w.word} — {w.clue}
@@ -892,7 +892,7 @@ export function HandoutPreview({
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
-        className="max-w-[880px] rounded-xl bg-white shadow-2xl print:shadow-none"
+        className="max-w-[900px] rounded-2xl border border-border bg-surface text-foreground shadow-2xl print:border-0 print:bg-white print:shadow-none"
         overlayClassName="overflow-y-auto p-4"
         aria-label={h.previewTitle}
       >

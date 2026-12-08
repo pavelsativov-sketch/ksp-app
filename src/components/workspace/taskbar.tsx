@@ -4,7 +4,7 @@ import React, { memo, useEffect, useState } from 'react';
 import { useWorkspaceStore, type AppType } from '@/lib/store/workspace';
 import {
   Globe, TerminalSquare, FolderOpen, Bot, Code2,
-  LayoutGrid, MonitorPlay, Sparkles, X
+  LayoutGrid, MonitorPlay, Sparkles, X, Lock
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import Link from 'next/link';
@@ -48,6 +48,7 @@ const TaskbarClock = memo(function TaskbarClock() {
 });
 
 export function Taskbar({ onToggleCopilot, copilotOpen }: { onToggleCopilot?: () => void, copilotOpen?: boolean }) {
+  const [locking, setLocking] = useState(false);
   const windows = useWorkspaceStore((s) => s.windows);
   const activeWindowId = useWorkspaceStore((s) => s.activeWindowId);
   const openWindow = useWorkspaceStore((s) => s.openWindow);
@@ -139,7 +140,25 @@ export function Taskbar({ onToggleCopilot, copilotOpen }: { onToggleCopilot?: ()
       </div>
 
       {/* Right: System Tray */}
-      <div className="flex shrink-0 items-center gap-2 justify-end md:w-52">
+      <div className="flex shrink-0 items-center gap-2 justify-end md:w-60">
+        <button
+          type="button"
+          disabled={locking}
+          onClick={() => {
+            setLocking(true);
+            void fetch('/api/os/2fa/lock', { method: 'POST' })
+              .finally(() => {
+                setLocking(false);
+                window.location.reload();
+              });
+          }}
+          className="h-7 px-2 rounded flex items-center gap-1 transition-colors border border-transparent text-white/55 hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+          title="Заблокировать ОС (потребуется 2FA)"
+          aria-label="Заблокировать ОС"
+        >
+          <Lock className="w-3.5 h-3.5" />
+          <span className="hidden lg:inline text-[10px] font-medium">2FA</span>
+        </button>
         <button
           onClick={onToggleCopilot ?? (() => handleDockClick(DOCK_APPS[0]))}
           className={`h-7 px-2 rounded flex items-center gap-1 transition-colors border ${copilotOpen ? 'bg-violet-500/20 border-violet-500/30 text-violet-300' : 'hover:bg-white/[0.08] border-transparent text-white/50'}`}

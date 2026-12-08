@@ -10,8 +10,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 export const dynamic = "force-dynamic";
 
-const ROLE_LABEL_RU: Record<string, string> = { director: "Директор", deputy: "Завуч", teacher: "Учитель", admin: "Администратор" };
-const ROLE_LABEL_KK: Record<string, string> = { director: "Директор", deputy: "Оқу ісінің меңгерушісі", teacher: "Мұғалім", admin: "Әкімші" };
+const ROLE_LABEL_RU: Record<string, string> = { director: "Директор", deputy: "Завуч", teacher: "Учитель", admin: "Администратор", student: "Ученик" };
+const ROLE_LABEL_KK: Record<string, string> = { director: "Директор", deputy: "Оқу ісінің меңгерушісі", teacher: "Мұғалім", admin: "Әкімші", student: "Оқушы" };
 
 const AUDIT_ACTION_LABEL_RU: Record<string, string> = {
   "class_assignment.created": "Назначен класс",
@@ -39,6 +39,7 @@ export default async function SettingsPage() {
   const schoolId = school._id.toString();
   const member = await requireSchoolAccess(user!.id, schoolId);
   const canListStaff = hasSchoolPermission(member.role, member.granted_permissions, "school:members:list");
+  const canManageMembers = hasSchoolPermission(member.role, member.granted_permissions, "school:members:manage");
   const canSeeAudit = await canViewSchoolAudit(user!.id, schoolId).catch(() => false);
   const [members, audit] = await Promise.all([
     canListStaff ? getSchoolMembers(schoolId) : Promise.resolve([] as Awaited<ReturnType<typeof getSchoolMembers>>),
@@ -56,7 +57,9 @@ export default async function SettingsPage() {
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">{school.name}</CardTitle><CardDescription>{formatSchoolSubtitle(school)}</CardDescription></CardHeader>
           <CardContent className="grid gap-2 text-sm">
-            <Row label={isKk ? "Мұғалімдерді қосу коды" : "Код для подключения учителей"}><span className="tabular-nums font-semibold">{school.code}</span></Row>
+            {canManageMembers && (
+              <Row label={isKk ? "Мұғалімдерді қосу коды" : "Код для подключения учителей"}><span className="tabular-nums font-semibold">{school.code}</span></Row>
+            )}
             <Row label={isKk ? "Сіздің рөліңіз" : "Ваша роль"}><span className="font-semibold">{member ? ROLE_LABEL[member.role] ?? member.role : "—"}</span></Row>
             <Row label={isKk ? "Оқыту тілі" : "Язык обучения"}>{school.settings.language === "kk" ? "Қазақша" : (isKk ? "Орысша" : "Русский")}</Row>
             <Row label={isKk ? "Бағалау жүйесі" : "Система оценивания"}>{school.settings.grading_system === "5-point" ? (isKk ? "5 балдық" : "5-балльная") : (isKk ? "10 балдық" : "10-балльная")}</Row>

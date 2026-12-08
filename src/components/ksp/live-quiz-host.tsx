@@ -257,13 +257,17 @@ export function LiveQuizHost({ tasks, planTitle, planId, resume = null }: Props)
   }, [remainingMs, phase]);
 
   return (
-    <div className="min-h-screen bg-foreground text-foreground">
+    <div className="min-h-screen bg-gradient-to-br from-[#191142] via-[#241963] to-[#1a224d] text-slate-50">
       <div className="mx-auto max-w-5xl space-y-8 px-4 py-10">
-        <div className="flex items-baseline justify-between flex-wrap gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-4 rounded-2xl border border-white/15 bg-white/8 px-6 py-5 backdrop-blur-sm">
           <div>
-            <p className="editorial-kicker text-muted-foreground">Классный режим · ведущий</p><h1 className="editorial-display mt-3 text-4xl text-foreground">{planTitle}</h1>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-violet-200">Классный режим · ведущий</p>
+            <h1 className="editorial-display mt-2 text-3xl text-white sm:text-4xl">{planTitle}</h1>
           </div>
-          <div className="text-right"><p className="tabular-nums text-xs font-bold uppercase tracking-[0.1em] text-[#b9cce8]">Код для входа</p><p className="mt-1 tabular-nums text-4xl font-bold tracking-[0.16em] text-white">{code}</p></div>
+          <div className="text-right">
+            <p className="tabular-nums text-xs font-bold uppercase tracking-[0.12em] text-violet-200">Код для входа</p>
+            <p className="mt-1 tabular-nums text-4xl font-extrabold tracking-[0.16em] text-white">{code}</p>
+          </div>
         </div>
 
         {offline && (
@@ -350,7 +354,7 @@ function Lobby({
   }
   return (
       <div className="grid gap-5 md:grid-cols-2">
-      <div className="space-y-4 rounded-2xl border border-border-strong bg-muted p-6 text-foreground">
+      <div className="space-y-4 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-lg">
         <h2 className="text-lg font-semibold">Как присоединиться</h2>
         <ol className="text-sm space-y-2 text-foreground list-decimal list-inside">
           <li>
@@ -387,7 +391,7 @@ function Lobby({
         </div>
       </div>
 
-      <div className="bg-surface rounded-xl border border-border p-6 space-y-3">
+      <div className="space-y-3 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-lg">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold flex items-center gap-2">
             <Users className="w-5 h-5" /> Участники: {students.length}
@@ -445,7 +449,7 @@ function QuestionView({
 }) {
   const seconds = remainingMs !== null ? Math.ceil(remainingMs / 1000) : null;
   return (
-    <div className="space-y-5 rounded-2xl border border-border-strong bg-muted p-6 text-foreground">
+    <div className="space-y-5 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-xl">
       <div className="flex items-center justify-between text-sm text-muted-foreground">
         <span>
           Вопрос {index + 1} из {total}
@@ -464,11 +468,11 @@ function QuestionView({
       <h2 className="text-3xl font-semibold leading-tight"><MathText text={task.question} /></h2>
 
       {task.type === "MCQ" && (
-        <div className="grid grid-cols-2 gap-3 pt-3">
+        <div className="grid grid-cols-1 gap-3 pt-3 sm:grid-cols-2">
           {task.options.map((opt, i) => (
             <div
               key={i}
-              className="border border-border bg-surface p-4 text-lg"
+              className="rounded-xl border border-border bg-muted/60 p-4 text-lg leading-snug text-foreground"
             >
               <span className="mr-2 font-bold text-primary">
                 {String.fromCharCode(0x0410 + i)}.
@@ -479,11 +483,11 @@ function QuestionView({
         </div>
       )}
       {task.type === "TRUE_FALSE" && (
-        <div className="grid grid-cols-2 gap-3 pt-3 text-2xl font-bold text-center">
-          <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700">
+        <div className="grid grid-cols-2 gap-3 pt-3 text-center text-2xl font-bold">
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-6 text-emerald-700 dark:text-emerald-300">
             Верно
           </div>
-          <div className="p-6 bg-red-50 border border-red-200 rounded-lg text-red-700">
+          <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-6 text-rose-700 dark:text-rose-300">
             Неверно
           </div>
         </div>
@@ -528,12 +532,12 @@ function RevealView({
 }) {
   return (
     <div className="space-y-4">
-      <div className="bg-surface rounded-xl border border-border p-6 space-y-3">
+      <div className="space-y-3 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-xl">
         <p className="text-xs uppercase tracking-wider text-muted-foreground">
           Вопрос {index + 1} из {total}
         </p>
         <h2 className="text-2xl font-semibold"><MathText text={task.question} /></h2>
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg p-4 text-lg">
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-lg font-medium text-emerald-800 dark:text-emerald-200">
           <MathText text={correctSummary(task)} />
         </div>
         <Button onClick={onNext} className="w-full">
@@ -550,9 +554,9 @@ function RevealView({
 function EndView({ code, leaderboard }: { code: string; leaderboard: LiveLeaderboardEntry[] }) {
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-primary p-8 text-center text-foreground">
-        <Trophy className="w-12 h-12 mx-auto mb-2" />
-        <h2 className="text-3xl font-bold mb-1">Квиз завершён!</h2>
+      <div className="rounded-2xl bg-gradient-to-r from-[#5a2cd0] to-[#7c53f5] p-8 text-center text-white shadow-xl">
+        <Trophy className="mx-auto mb-2 h-12 w-12 text-amber-300" />
+        <h2 className="mb-1 text-3xl font-bold text-white">Квиз завершён!</h2>
         <p className="text-violet-100">Поздравляем участников</p>
       </div>
       <Leaderboard entries={leaderboard} />
@@ -571,13 +575,13 @@ function EndView({ code, leaderboard }: { code: string; leaderboard: LiveLeaderb
 function Leaderboard({ entries }: { entries: LiveLeaderboardEntry[] }) {
   if (entries.length === 0) {
     return (
-      <div className="bg-surface rounded-xl border border-border p-6 text-center text-sm text-muted-foreground">
+      <div className="rounded-2xl border border-border bg-surface p-6 text-center text-sm text-muted-foreground">
         Пока нет ответов
       </div>
     );
   }
   return (
-    <div className="bg-surface rounded-xl border border-border overflow-hidden">
+    <div className="overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-lg">
       <div className="px-4 py-2 text-sm font-semibold border-b border-border bg-muted">
         Лидерборд
       </div>

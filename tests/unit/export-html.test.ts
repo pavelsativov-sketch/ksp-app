@@ -92,7 +92,7 @@ describe("buildInteractiveHtml", () => {
 
   it("отдаёт самодостаточный документ с встроенными данными", () => {
     expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
-    expect(html).toContain("window.__KSP_DATA__");
+    expect(html).toContain("window.__MEKTY_WORK__");
     expect(html).toContain("Дроби и их виды");
   });
 
@@ -102,8 +102,8 @@ describe("buildInteractiveHtml", () => {
   });
 
   it("ватермарка появляется только когда её просят", () => {
-    expect(buildInteractiveHtml(makePlan(), { watermark: false })).not.toContain("бесплатный тариф");
-    expect(buildInteractiveHtml(makePlan(), { watermark: true })).toContain("бесплатный тариф");
+    expect(buildInteractiveHtml(makePlan(), { watermark: false })).not.toContain('class="wm"');
+    expect(buildInteractiveHtml(makePlan(), { watermark: true })).toContain("Mekty · офлайн-версия");
   });
 
   // Главный риск офлайн-файла: payload вставляется в <script>, поэтому любые

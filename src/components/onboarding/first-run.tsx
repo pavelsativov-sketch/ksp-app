@@ -73,14 +73,19 @@ export function FirstRunOnboarding() {
   const [dismissed, setDismissed] = useState(false);
   const [step, setStep] = useState(0);
   
-  // Automatically dismiss onboarding when navigating to important pages.
-  // Состояние обновляется прямо во время рендера, а не в эффекте: так нет
-  // лишнего каскадного рендера (правило react-hooks/set-state-in-effect).
-  if (!dismissed && (pathname.startsWith('/school') || pathname.startsWith('/workspace'))) {
+  // Никогда не перекрываем экран QR 2FA, формы входа/регистрации и рабочую область школы
+  const blockedRoute =
+    pathname.startsWith("/auth") ||
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/register") ||
+    pathname.startsWith("/school") ||
+    pathname.startsWith("/workspace");
+
+  if (!dismissed && (pathname.startsWith("/school") || pathname.startsWith("/workspace"))) {
     setDismissed(true);
   }
   
-  const open = !completed && !dismissed;
+  const open = !completed && !dismissed && !blockedRoute;
 
   function markCompleted() {
     try {

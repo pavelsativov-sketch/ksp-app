@@ -2,6 +2,7 @@
 
 import { getCurrentUser } from '@/lib/auth';
 import { createSchool, addSchoolMember } from '@/lib/school';
+import { isStudentOnlyUser } from '@/lib/school-permissions';
 import { getDb, COL } from '@/lib/mongo';
 import { checkRateLimitAsync } from '@/lib/rate-limit';
 import { log } from '@/lib/logger';
@@ -30,6 +31,7 @@ const createSchoolSchema = z.object({
 export async function createSchoolAction(formData: FormData): Promise<{ id: string } | { error: string }> {
   const user = await getCurrentUser();
   if (!user) return { error: 'Unauthorized' };
+  if (await isStudentOnlyUser(user.id)) return { error: 'Доступ запрещён: ученик не может создавать школу.' };
 
   // Ограничение частоты создания школ — иначе можно спамить школьные записи.
   const ip = await clientIp();

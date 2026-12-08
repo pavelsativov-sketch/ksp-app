@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import JSZip from "jszip";
 import * as docxExport from "@/lib/export/docx";
 import { buildInteractiveHtml, buildReadme } from "@/lib/export/html";
+import { buildOfflineDeckHtml } from "@/lib/export/offline-deck-html";
 import { buildKspPptx } from "@/lib/export/pptx";
 import { buildDeckPptx } from "@/lib/export/deck-pptx";
 import { buildHandoutDocx } from "@/lib/handouts/docx";
@@ -11,7 +12,7 @@ import type { Handout } from "@/lib/handouts/types";
 import type { GroupWork } from "@/lib/handouts/group-work";
 import type { DeckSlide, DeckTheme } from "@/lib/materials/deck-types";
 import { listFullPlanMaterials } from "@/lib/materials/plan-materials";
-import { getAccessiblePlan } from "@/lib/plans-repo";
+import { getAccessiblePlan, getSubjectById } from "@/lib/plans-repo";
 import { getCurrentUser } from "@/lib/auth";
 import { isMongoConfigured } from "@/lib/mongo";
 import { resolveWatermark } from "@/lib/billing/watermark";
@@ -93,6 +94,17 @@ export async function GET(
             );
             zip.file("presentation.pptx", new Uint8Array(pptxBuf));
             extraReadmeLines.push("- presentation.pptx      — презентация конструктора слайдов урока");
+            zip.file(
+              "presentation.html",
+              buildOfflineDeckHtml({
+                title: plan.content?.topic || plan.title,
+                theme: payload.theme ?? "network",
+                slides: payload.slides,
+                language: plan.language === "kz" ? "kk" : "ru",
+                watermark,
+              }),
+            );
+            extraReadmeLines.push("- presentation.html      — офлайн-презентация для любого браузера (без PowerPoint)");
             deckSaved = true;
           }
           continue;
@@ -154,8 +166,9 @@ export async function GET(
       }
     }
 
-    // 5. interactive.html (self-contained, works via file://)
-    zip.file("interactive.html", buildInteractiveHtml(plan, { watermark }));
+    // 5. interactive.html (self-contained, works via file://, saves results by ФИО to .json)
+    const subjDoc = plan.subject_id ? await getSubjectById(plan.subject_id).catch(() => null) : null;
+    zip.file("interactive.html", buildInteractiveHtml(plan, { watermark, subject: subjDoc?.name_ru || undefined }));
 
     // 6. README.txt
     zip.file("README.txt", buildReadme(plan, extraReadmeLines));

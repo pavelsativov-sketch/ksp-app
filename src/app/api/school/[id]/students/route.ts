@@ -7,9 +7,10 @@ import { hasSchoolPermission } from '@/lib/school/role-matrix';
 
 const addStudentSchema = z.object({
   full_name: z.string().trim().min(2).max(200),
-  class_name: z.string().trim().min(1).max(10),
+  class_name: z.string().trim().min(1).max(16),
   class_grade: z.coerce.number().int().min(1).max(12),
   gender: z.enum(['M', 'F']),
+  subgroup: z.string().trim().max(24).nullable().optional(),
   birth_date: z.string().max(20).optional(),
   iin_last4: z.string().max(4).optional(),
 });

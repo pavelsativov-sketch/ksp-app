@@ -5,6 +5,7 @@ import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { generateImage, isImageProviderConfigured } from "@/lib/ai/image";
 import { autoDetectDiagramSpec, buildEducationalSvg, svgToDataUri } from "@/lib/ai/svg-diagram";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
+import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 const bodySchema = z.object({
   prompt: z.string().trim().min(3).max(2_000),
@@ -42,6 +43,13 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  const guard = await guardAiRequest({
+    userId: auth.user.id,
+    text: [parsed.data.prompt, parsed.data.topic, parsed.data.subject].filter(Boolean).join("\n"),
+    endpoint: "/api/ai/image",
+  });
+  if (!guard.allowed) return guardErrorResponse(guard);
 
   const svgFallback = (remaining?: number | null) =>
     NextResponse.json({

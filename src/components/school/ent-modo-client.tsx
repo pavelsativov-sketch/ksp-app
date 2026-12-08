@@ -144,6 +144,7 @@ export function EntModoClient() {
   const [loadingGoso, setLoadingGoso] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingHtml, setDownloadingHtml] = useState(false);
   const [issuingOnline, setIssuingOnline] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -273,6 +274,46 @@ export function EntModoClient() {
     }
   }
 
+  async function handleDownloadHtml() {
+    if (!work || downloadingHtml) return;
+    setDownloadingHtml(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/offline/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "ent_modo",
+          work,
+          ...(workId ? { workId } : {}),
+          ...(onlineMeta
+            ? {
+                assignmentId: onlineMeta.assignmentId,
+                assignmentCode: onlineMeta.code,
+              }
+            : {}),
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error || "Не удалось скачать офлайн HTML");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${work.examKind.toUpperCase()} - ${work.subject} (офлайн).html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось скачать офлайн HTML");
+    } finally {
+      setDownloadingHtml(false);
+    }
+  }
+
   async function handleDownloadDocx() {
     if (!work) return;
     setDownloading(true);
@@ -359,7 +400,7 @@ export function EntModoClient() {
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 md:px-6">
       <header className="space-y-2">
-        <p className="editorial-kicker text-amber-400">
+        <p className="editorial-kicker text-amber-700 dark:text-amber-400">
           {isKk ? "ҰБТ және ББЖМ дайындық орталығы" : "Национальное тестирование РК (НЦТ)"}
         </p>
         <h1 className="editorial-display text-3xl font-bold">
@@ -657,6 +698,17 @@ export function EntModoClient() {
               <div className="flex flex-wrap gap-1.5">
                 <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleDownloadHtml()}
+                  disabled={downloadingHtml}
+                  className="gap-1.5 text-xs"
+                >
+                  {downloadingHtml ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                  {isKk ? "Офлайн HTML" : "Офлайн HTML"}
+                </Button>
+                <Button
+                  type="button"
                   size="sm"
                   onClick={() => void handleDownloadDocx()}
                   disabled={downloading}
@@ -741,7 +793,7 @@ export function EntModoClient() {
                       <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <p className="text-xs font-semibold uppercase text-amber-500">
+                            <p className="text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">
                               {isKk ? "Нәтиже" : "Результат проверки по шкале НЦТ РК"}
                             </p>
                             <p className="text-2xl font-bold">
@@ -858,7 +910,7 @@ export function EntModoClient() {
 
                       {/* Часть Б — Контекст */}
                       <div className="space-y-2 rounded-xl border-l-4 border-indigo-500 bg-indigo-500/5 p-4">
-                        <p className="text-xs font-bold uppercase text-indigo-400">
+                        <p className="text-xs font-bold uppercase text-indigo-700 dark:text-indigo-300">
                           {isKk ? "В бөлімі — Контекст" : "Часть Б — Контекстное задание"}
                         </p>
                         <h4 className="font-bold">
@@ -875,7 +927,7 @@ export function EntModoClient() {
                         return (
                           <div key={q.number} className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="font-bold text-indigo-400">
+                              <span className="font-bold text-indigo-700 dark:text-indigo-300">
                                 №{q.number} ({isKk ? "Контекст" : "По контексту"}) {q.objectiveCode ? `· ${q.objectiveCode}` : ""}
                               </span>
                               <span className="text-muted-foreground">[1 б.]</span>

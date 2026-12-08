@@ -30,6 +30,7 @@ import {
   type NumericTask,
 } from "@/lib/ksp/tasks";
 import { TaskPlayer } from "./task-player";
+import { MathText } from "@/lib/math/render-math";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
 import { PlanBlockPicker, blockProvenance, type PlanReuseBlock } from "./plan-block-picker";
 
@@ -178,7 +179,7 @@ export function TaskBuilder({ tasks, onChange, context, availableObjectives = []
           <select
             value={bulkLevel}
             onChange={(e) => setBulkLevel(e.target.value as DifferentiationLevel | "")}
-            className="h-9 rounded-md border border-input bg-white px-2 text-xs"
+            className="h-9 rounded-lg border border-border bg-surface px-2.5 text-xs text-foreground"
             title={isKk ? "Дифференциация деңгейі" : "Уровень дифференциации"}
             aria-label={isKk ? "AI генерация деңгейі" : "Уровень для AI-генерации"}
           >
@@ -275,12 +276,12 @@ function TaskCandidate({
   onReject: () => void;
 }) {
   return (
-    <article className="space-y-3 rounded-xl border border-border bg-white p-3">
+    <article className="space-y-3 rounded-xl border border-border bg-surface p-3.5 text-foreground shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold">{isKk ? `Ұсыныс ${index + 1}` : `Вариант ${index + 1}`}</h4>
         <span className="flex items-center gap-1 text-xs text-muted-foreground">{taskTypeLabel(task.type)} · {task.points} {isKk ? "ұпай" : "балл"}{task.differentiationLevel && <span className={`rounded-full border px-1.5 py-0.5 text-[10px] ${differentiationLevelBadgeClass(task.differentiationLevel)}`}>{task.differentiationLevel}</span>}</span>
       </div>
-      <p className="text-sm text-foreground">{task.question}</p>
+      <p className="text-sm leading-relaxed text-foreground"><MathText text={task.question} /></p>
       <details>
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">{isKk ? "Оқушы көрінісін алдын ала қарау" : "Предпросмотр для ученика"}</summary>
         <div className="mt-2 rounded-lg bg-muted p-3"><TaskPlayer task={task} /></div>
@@ -346,33 +347,33 @@ function TaskCard({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-muted">
-      <div className="flex items-center justify-between border-b border-border bg-muted px-4 py-3">
+    <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/60 px-4 py-3">
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium text-muted-foreground hover:text-foreground"
         >
-          {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          <span className="text-xs uppercase tracking-wider text-muted-foreground">
+          {open ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+          <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-ink">
             {taskTypeLabel(task.type)}
           </span>
           {task.differentiationLevel && (
-            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${differentiationLevelBadgeClass(task.differentiationLevel)}`}>
+            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${differentiationLevelBadgeClass(task.differentiationLevel)}`}>
               {task.differentiationLevel}
             </span>
           )}
-          <span className="text-foreground">
-            {task.question || <em className="text-muted-foreground">без вопроса</em>}
+          <span className="line-clamp-2 text-foreground">
+            {task.question ? <MathText text={task.question} /> : <em className="text-muted-foreground">без вопроса</em>}
           </span>
         </button>
-        <div className="flex flex-wrap items-center justify-end gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
           <label className="sr-only" htmlFor={`variation-style-${task.id}`}>{isKk ? "Нұсқа бағыты" : "Направление варианта"}</label>
           <select
             id={`variation-style-${task.id}`}
             value={variationStyle}
             onChange={(event) => setVariationStyle(event.target.value as TaskVariationStyle)}
-            className="max-w-32 rounded-lg border border-border bg-white px-2 py-1.5 text-xs"
+            className="max-w-36 rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-foreground"
           >
             {(Object.keys(VARIATION_LABELS) as TaskVariationStyle[]).map((style) => (
               <option key={style} value={style}>{VARIATION_LABELS[style][isKk ? "kk" : "ru"]}</option>
@@ -383,7 +384,7 @@ function TaskCard({
             id={`gen-level-${task.id}`}
             value={genLevel}
             onChange={(e) => setGenLevel(e.target.value as DifferentiationLevel | "")}
-            className="max-w-28 rounded-lg border border-border bg-white px-2 py-1.5 text-xs"
+            className="max-w-32 rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-foreground"
             title={isKk ? "Генерация деңгейі" : "Уровень генерации"}
           >
             <option value="">{isKk ? "Деңгей — ағымдағы" : "Уровень — как у задания"}</option>
@@ -416,7 +417,7 @@ function TaskCard({
       </div>
 
       {task.aiGenerated && (
-        <aside className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-[#fff9e8] px-4 py-3 text-xs" aria-label={isKk ? "AI мазмұнының тексерілу күйі" : "Проверка AI-содержимого"}>
+        <aside className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-warning-soft px-4 py-3 text-xs" aria-label={isKk ? "AI мазмұнының тексерілу күйі" : "Проверка AI-содержимого"}>
           <div>
             <p className="font-semibold text-warning">{task.aiReviewed ? (isKk ? "Мұғалім тексерді" : "Учитель проверил") : (isKk ? "Мұғалім тексеруі қажет" : "Нужно проверить учителю")}</p>
             <p className="mt-0.5 text-muted-foreground">{isKk ? "Дереккөз тіркелмеген — қолмен тексеру бөлек белгіленеді." : "Источники не указаны; ручная проверка — отдельная отметка."}</p>
@@ -428,7 +429,7 @@ function TaskCard({
         </aside>
       )}
       {task.copiedFrom && (
-        <p className="border-b border-border bg-white px-4 py-2 text-xs text-muted-foreground">
+        <p className="border-b border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
           {isKk ? "Дереккөз жоспар" : "Скопировано из плана"} «{task.copiedFrom.sourcePlanTitle}» · {task.copiedFrom.sourceGrade} {isKk ? "сынып" : "класс"}
         </p>
       )}
@@ -525,7 +526,7 @@ function CommonFields({
             const v = e.target.value as DifferentiationLevel | "";
             onChange({ ...task, differentiationLevel: v || undefined });
           }}
-          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+          className="flex h-9 w-full rounded-lg border border-border bg-surface px-3 py-1 text-sm text-foreground"
         >
           <option value="">— без уровня —</option>
           {(["A","B","C"] as DifferentiationLevel[]).map((lv) => (

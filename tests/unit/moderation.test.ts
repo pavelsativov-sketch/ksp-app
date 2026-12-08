@@ -13,9 +13,11 @@ vi.mock("@/lib/auth", () => ({ getCurrentUser: mock.auth }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimitAsync: mock.rate, isDistributedLimiterActive: async () => true }));
 vi.mock("@/lib/plans-repo", () => ({ getPlanById: mock.plan }));
 
-import { listModerationQueue, reportPlan, resolveReport, setPlanHidden } from "@/lib/moderation";
+import { listHiddenPlans, listModerationQueue, reportPlan, resolveReport, setPlanHidden } from "@/lib/moderation";
 
 const adminId = "a".repeat(24);
+const envModId = "e".repeat(24);
+const dbModId = "f".repeat(24);
 const userId = "b".repeat(24);
 const planId = "c".repeat(24);
 const publicPlan = () => ({ id: planId, owner_id: "d".repeat(24), visibility: "public" as const, moderationHidden: false });
@@ -23,11 +25,17 @@ const publicPlan = () => ({ id: planId, owner_id: "d".repeat(24), visibility: "p
 let reports: Array<Record<string, unknown>>;
 let plans: Array<Record<string, unknown>>;
 let events: Array<Record<string, unknown>>;
+let users: Array<Record<string, unknown>>;
 
 beforeEach(() => {
   vi.clearAllMocks();
   reports = []; plans = []; events = [];
+  users = [
+    { _id: new ObjectId(dbModId), email: "dbmod@example.invalid", platform_role: "platform_moderator" },
+    { _id: new ObjectId(userId), email: "teacher@example.invalid", platform_role: "user" },
+  ];
   vi.stubEnv("ADMIN_USER_IDS", adminId);
+  vi.stubEnv("MODERATOR_USER_IDS", envModId);
   mock.auth.mockResolvedValue({ id: userId, email: "teacher@example.invalid" });
   mock.rate.mockResolvedValue({ ok: true });
   mock.plan.mockResolvedValue(publicPlan());
@@ -57,9 +65,22 @@ beforeEach(() => {
           for (const k of Object.keys(update.$unset ?? {})) delete found[k];
           return { _id: found._id, owner_id: found.owner_id };
         },
-        find: () => ({ project: () => ({ toArray: async () => plans }) }),
+        find: (filter?: Record<string, unknown>) => ({
+          project: () => ({
+            sort: () => ({
+              limit: () => ({
+                toArray: async () => (filter?.moderation_hidden ? plans.filter((p) => p.moderation_hidden === true) : plans),
+              }),
+            }),
+            toArray: async () => plans,
+          }),
+        }),
       };
-      if (name === "users") return { find: () => ({ project: () => ({ toArray: async () => [] }) }) };
+      if (name === "users") return {
+        findOne: async (filter: { _id?: ObjectId }) =>
+          users.find((u) => String(u._id) === String(filter._id)) ?? null,
+        find: () => ({ project: () => ({ toArray: async () => [] }) }),
+      };
       if (name === "plan_events") return { insertOne: async (e: Record<string, unknown>) => { events.push(e); } };
       throw new Error(`Unexpected collection ${name}`);
     },
@@ -118,8 +139,24 @@ describe("admin moderation", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ planId, planTitle: "План", reason: "Спам или реклама" });
   });
-  it("denies non-admins", async () => {
+  it("denies regular users without platform:reports:moderate", async () => {
     mock.auth.mockResolvedValue({ id: userId, email: "teacher@example.invalid" });
     await expect(setPlanHidden({ planId }, true)).rejects.toMatchObject({ status: 403 });
+    await expect(listModerationQueue()).rejects.toMatchObject({ status: 403 });
+    await expect(listHiddenPlans()).rejects.toMatchObject({ status: 403 });
+  });
+  it("allows platform_moderator (env and DB) to moderate reported plans", async () => {
+    for (const mod of [
+      { id: envModId, email: "envmod@example.invalid" },
+      { id: dbModId, email: "dbmod@example.invalid" },
+    ]) {
+      reports = [{ _id: new ObjectId(), plan_id: planId, reporter_id: userId, reason: "spam", status: "open", created_at: new Date("2026-01-01") }];
+      mock.auth.mockResolvedValue(mod);
+      expect(await listModerationQueue()).toHaveLength(1);
+      expect(await setPlanHidden({ planId }, true)).toEqual({ ok: true });
+      expect(await listHiddenPlans()).toHaveLength(1);
+      expect(await setPlanHidden({ planId }, false)).toEqual({ ok: true });
+      expect(await resolveReport({ id: String(reports[0]._id) })).toEqual({ ok: true });
+    }
   });
 });

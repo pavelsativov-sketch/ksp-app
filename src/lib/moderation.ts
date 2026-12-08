@@ -5,7 +5,7 @@ import { COL, getDb, toObjectId } from "@/lib/mongo";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { getPlanById, type PlanDoc } from "@/lib/plans-repo";
-import { AdminError, limitAdmin, requireAdmin } from "@/lib/admin/auth";
+import { AdminError, limitAdmin, requirePlatformPermission } from "@/lib/admin/auth";
 import { REPORT_REASONS, REPORT_REASON_LABEL, type ReportReason } from "@/lib/report-reasons";
 export { REPORT_REASONS, REPORT_REASON_LABEL, type ReportReason };
 
@@ -85,10 +85,10 @@ export interface ModerationQueueItem {
   openCount: number;
 }
 
-/** Очередь жалоб для админки: открытые жалобы + счётчик жалоб по плану. */
+/** Очередь жалоб для модерации: открытые жалобы + счётчик жалоб по плану. */
 export async function listModerationQueue(): Promise<ModerationQueueItem[]> {
-  const admin = await requireAdmin();
-  await limitAdmin(admin.id, "read");
+  const { user: actor } = await requirePlatformPermission("platform:reports:moderate");
+  await limitAdmin(actor.id, "read");
   const db = await getDb();
   const reports = await db.collection<PlanReportDoc>(COL.planReports)
     .find({ status: "open" })
@@ -140,8 +140,8 @@ const planIdSchema = z.object({ planId: z.string().regex(/^[a-f\d]{24}$/i) }).st
 
 /** Скрыть план из библиотеки (или вернуть обратно). Пишет аудит в plan_events. */
 export async function setPlanHidden(input: unknown, hidden: boolean) {
-  const admin = await requireAdmin();
-  await limitAdmin(admin.id, "revoke");
+  const { user: actor } = await requirePlatformPermission("platform:reports:moderate");
+  await limitAdmin(actor.id, "revoke");
   const parsed = planIdSchema.safeParse(input);
   if (!parsed.success) throw new AdminError(400, "Некорректный идентификатор плана.");
   const db = await getDb();
@@ -149,14 +149,14 @@ export async function setPlanHidden(input: unknown, hidden: boolean) {
   const updated = await db.collection<PlanDoc>(COL.plans).findOneAndUpdate(
     { _id: new ObjectId(parsed.data.planId) },
     hidden
-      ? { $set: { moderation_hidden: true, hidden_at: now, hidden_by: admin.id } }
+      ? { $set: { moderation_hidden: true, hidden_at: now, hidden_by: actor.id } }
       : { $set: { moderation_hidden: false }, $unset: { hidden_at: "", hidden_by: "" } },
     { returnDocument: "after", projection: { _id: 1, owner_id: 1 } },
   );
   if (!updated) throw new AdminError(404, "План не найден.");
   await db.collection(COL.planEvents).insertOne({
     event: hidden ? "moderation_hide" : "moderation_unhide",
-    user_id: updated.owner_id, actor_id: admin.id,
+    user_id: updated.owner_id, actor_id: actor.id,
     plan_id: parsed.data.planId, created_at: now,
   });
   return { ok: true as const };
@@ -169,10 +169,10 @@ export interface HiddenPlanItem {
   hiddenAt: string | null;
 }
 
-/** Все планы, скрытые модерацией (чтобы администратор мог снять скрытие даже после закрытия жалобы). */
+/** Все планы, скрытые модерацией (чтобы модератор или администратор мог снять скрытие даже после закрытия жалобы). */
 export async function listHiddenPlans(): Promise<HiddenPlanItem[]> {
-  const admin = await requireAdmin();
-  await limitAdmin(admin.id, "read");
+  const { user: actor } = await requirePlatformPermission("platform:reports:moderate");
+  await limitAdmin(actor.id, "read");
   const db = await getDb();
   const docs = await db
     .collection<PlanDoc & { hidden_at?: Date }>(COL.plans)
@@ -191,14 +191,14 @@ export async function listHiddenPlans(): Promise<HiddenPlanItem[]> {
 
 /** Закрыть жалобу как рассмотренную. */
 export async function resolveReport(input: unknown) {
-  const admin = await requireAdmin();
-  await limitAdmin(admin.id, "revoke");
+  const { user: actor } = await requirePlatformPermission("platform:reports:moderate");
+  await limitAdmin(actor.id, "revoke");
   const parsed = idSchema.safeParse(input);
   if (!parsed.success) throw new AdminError(400, "Некорректный идентификатор жалобы.");
   const db = await getDb();
   const updated = await db.collection<PlanReportDoc>(COL.planReports).findOneAndUpdate(
     { _id: new ObjectId(parsed.data.id), status: "open" },
-    { $set: { status: "resolved", resolved_by: admin.id, resolved_at: new Date() } },
+    { $set: { status: "resolved", resolved_by: actor.id, resolved_at: new Date() } },
   );
   if (!updated) throw new AdminError(409, "Жалоба уже рассмотрена или не существует.");
   return { ok: true as const };

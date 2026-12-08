@@ -10,6 +10,7 @@ import { ensureArmanPvTextbookIngested } from "@/lib/rag/armanpv";
 import { log } from "@/lib/logger";
 import { summarizeRagUse } from "@/lib/rag/metadata";
 import { AI_HISTORY_SCHEMA_VERSION, buildHistoryParams, computeParamsHash, logAiHistory } from "@/lib/ai/history";
+import { guardAiRequest } from "@/lib/ai/guard";
 
 /**
  * Генерация КСП с живым прогрессом (SSE).
@@ -79,6 +80,31 @@ export async function POST(request: Request) {
         error: parsed.error.issues.map((i) => i.message).join(", "),
       })}\n\n`,
       { status: 400, headers: { "Content-Type": "text/event-stream" } },
+    );
+  }
+
+  const guard = await guardAiRequest({
+    userId: auth.user.id,
+    text: [
+      parsed.data.subject,
+      parsed.data.topic,
+      parsed.data.section,
+      parsed.data.previousTopic,
+      parsed.data.previousHomework,
+      ...(parsed.data.learningObjectives ?? []),
+    ].filter(Boolean).join("\n"),
+    endpoint: "/api/ai/generate/stream",
+    lang: parsed.data.language === "kz" ? "kk" : "ru",
+  });
+  if (!guard.allowed) {
+    return new Response(
+      `data: ${JSON.stringify({
+        type: "error",
+        error: guard.message,
+        code: guard.code,
+        blockedUntil: guard.blockedUntil ?? null,
+      })}\n\n`,
+      { status: guard.status, headers: { "Content-Type": "text/event-stream" } },
     );
   }
 

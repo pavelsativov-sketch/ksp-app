@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { requireApiAuth } from '@/lib/api-auth';
-import { getUserSchools, createSchool } from '@/lib/school';
+import { getUserSchools, createSchool, type SchoolMemberDoc } from '@/lib/school';
 import { ACTIVE_SCHOOL_COOKIE } from '@/lib/school/active';
+import { hasSchoolPermission } from '@/lib/school/role-matrix';
+import { isStudentOnlyUser } from '@/lib/school-permissions';
+import { COL, getDb } from '@/lib/mongo';
 import { checkRateLimitAsync, clientIp } from '@/lib/rate-limit';
 import { z } from 'zod';
 
@@ -23,13 +26,24 @@ export async function GET() {
     const authResult = await requireApiAuth();
     if (authResult.response) return authResult.response;
     const user = authResult.user;
-    const schools = await getUserSchools(user.id);
+    const [schools, memberships] = await Promise.all([
+      getUserSchools(user.id),
+      (await getDb()).collection<SchoolMemberDoc>(COL.schoolMembers).find({ user_id: user.id }).toArray(),
+    ]);
+    const memberBySchool = new Map(memberships.map((m) => [m.school_id, m]));
+    const sanitizedSchools = schools.map((school) => {
+      const member = memberBySchool.get(school._id?.toString() ?? '');
+      if (member && hasSchoolPermission(member.role, member.granted_permissions, 'school:members:manage')) {
+        return school;
+      }
+      return { ...school, code: undefined };
+    });
     const requested = (await import('next/headers')).cookies;
     const selectedId = (await requested()).get(ACTIVE_SCHOOL_COOKIE)?.value;
-    const activeSchoolId = schools.some(school => school._id?.toString() === selectedId)
+    const activeSchoolId = sanitizedSchools.some(school => school._id?.toString() === selectedId)
       ? selectedId
-      : [...schools].sort((a, b) => a.name.localeCompare(b.name, 'ru'))[0]?._id?.toString() ?? null;
-    return NextResponse.json({ schools, activeSchoolId });
+      : [...sanitizedSchools].sort((a, b) => a.name.localeCompare(b.name, 'ru'))[0]?._id?.toString() ?? null;
+    return NextResponse.json({ schools: sanitizedSchools, activeSchoolId }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Ошибка';
     return NextResponse.json({ error: message }, { status: 401 });
@@ -61,6 +75,9 @@ export async function POST(req: Request) {
     const authResult = await requireApiAuth();
     if (authResult.response) return authResult.response;
     const user = authResult.user;
+    if (await isStudentOnlyUser(user.id)) {
+      return NextResponse.json({ error: 'Доступ запрещён: ученик не может создавать школу.' }, { status: 403 });
+    }
 
     const byUser = await checkRateLimitAsync(`school:create:user:${user.id}`, 3, 3_600_000);
     if (!byUser.ok) {

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { isAdminUserId } from "@/lib/admin/auth";
-import { getPlanForUser, utcMonthWindow } from "@/lib/billing/quota";
+import { getPlanForUser } from "@/lib/billing/quota";
 import { effectivePlan } from "@/lib/billing/plans";
 import { getDb, COL, isMongoConfigured } from "@/lib/mongo";
 import { Button } from "@/components/ui/button";
@@ -30,41 +30,41 @@ export default async function ProfilePage() {
   const { t, locale } = await getDict();
   const pf = t.profile;
 
-  // Сбой биллинга не должен ломать страницу: показываем урезанный профиль с кодом активации.
-  let billing: Awaited<ReturnType<typeof getPlanForUser>> | null = null;
-  let billingError = false;
-  try {
-    billing = await getPlanForUser(user.id);
-  } catch {
-    billingError = true;
-  }
-  const isPro = billingError ? false : effectivePlan({ plan: billing!.plan, plan_expires_at: billing!.expiresAt }) === "pro";
+  // Параллельная загрузка биллинга, истории оплат и классов учителя:
+  // убирает 3 последовательных RTT к MongoDB Atlas.
+  const [billingResult, redeemedAt, classes] = await Promise.all([
+    getPlanForUser(user.id)
+      .then((data) => ({ data, error: false as const }))
+      .catch(() => ({ data: null, error: true as const })),
+    (async () => {
+      try {
+        const db = await getDb();
+        const events = await db
+          .collection(COL.planEvents)
+          .find(
+            { user_id: user.id, event: { $in: ["activation_code_redeemed", "manual_pro_grant"] } },
+            { projection: { created_at: 1 } },
+          )
+          .sort({ created_at: -1 })
+          .limit(1)
+          .toArray();
+        const last = events[0] as { created_at?: Date } | undefined;
+        return last?.created_at ? formatDateAlmaty(last.created_at, locale) : null;
+      } catch {
+        return null;
+      }
+    })(),
+    listCurrentClasses(user.id).catch(() => []),
+  ]);
 
-  // Дата последнего платежного события (для подсказки, откуда тариф).
-  let redeemedAt: string | null = null;
-  try {
-    const db = await getDb();
-    const { start } = utcMonthWindow();
-    const events = await db
-      .collection(COL.planEvents)
-      .find({ user_id: user.id, event: { $in: ["activation_code_redeemed", "manual_pro_grant"] } })
-      .sort({ created_at: -1 })
-      .limit(1)
-      .toArray();
-    void start;
-    const last = events[0] as { created_at?: Date } | undefined;
-    redeemedAt = last?.created_at ? formatDateAlmaty(last.created_at, locale) : null;
-  } catch {
-    // некритично
-  }
+  const billing = billingResult.data;
+  const billingError = billingResult.error;
+  const isPro = billingError ? false : effectivePlan({ plan: billing!.plan, plan_expires_at: billing!.expiresAt }) === "pro";
 
   const usedPercent =
     !billing || billing.kspRemaining === null
       ? 100
       : Math.min(100, Math.round((billing.kspUsedThisMonth / (billing.limits.kspPerMonth || 1)) * 100));
-
-  // Классы и группы учителя — для привязки планов.
-  const classes = await listCurrentClasses(user.id).catch(() => []);
 
   const imageLabel = !billing
     ? null
@@ -170,9 +170,14 @@ export default async function ProfilePage() {
           <div className="border-t border-border pt-5">
             <h3 className="text-sm font-semibold">{pf.myData}</h3>
             <p className="mt-1 text-sm text-muted-foreground">{pf.myDataLead}</p>
-            <Button asChild variant="outline" className="mt-3">
-              <a href="/api/profile/export" download>{pf.downloadData}</a>
-            </Button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <a href="/api/profile/export" download>{pf.downloadData}</a>
+              </Button>
+              <Button asChild variant="ghost">
+                <Link href="/privacy/access">Кто видит данные</Link>
+              </Button>
+            </div>
           </div>
           <div className="border-t border-border pt-5"><DeleteAccountForm /></div>
         </div>

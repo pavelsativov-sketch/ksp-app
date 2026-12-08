@@ -45,8 +45,12 @@ export async function getClient(): Promise<MongoClient> {
       connectTimeoutMS: 10_000,
       socketTimeoutMS: 20_000,
       // Workers TCP sockets belong to a single request, so keep its pool small.
-      maxPoolSize: requestState ? 2 : 10,
-      maxConnecting: requestState ? 1 : 2,
+      // В Node/Vercel держим 2 прогретых сокета и пул до 20, чтобы параллельные
+      // запросы макета и страницы не ждали TCP+TLS рукопожатие к Atlas.
+      maxPoolSize: requestState ? 2 : 20,
+      minPoolSize: requestState ? 0 : 2,
+      maxConnecting: requestState ? 1 : 4,
+      compressors: ["zlib"],
       retryWrites: true,
     });
     const clientPromise = client.connect().then((connectedClient) => {
@@ -127,6 +131,25 @@ export const COL = {
   entModoWorks: "ent_modo_works",
   // Кэш официальных казахских переводов целей обучения ГОСО РК.
   gosoTranslations: "goso_translations",
+  // Индивидуальные TOTP-ключи 2FA для доступа к рабочей области ОС.
+  osTwoFactor: "os_two_factor",
+  // Умная аналитика успеваемости: единая карта результатов (src/lib/performance).
+  performanceResults: "performance_results",
+  // Личные ссылки учеников на «Мою успеваемость» (хеш токена, только чтение).
+  performanceStudentLinks: "performance_student_links",
+  // API-ключи учителя для внешних электронных журналов (хеш ключа).
+  performanceApiKeys: "performance_api_keys",
+  // Пороги анализа учителя (пробел/внимание/чувствительность снижения), _id = owner_id.
+  performanceSettings: "performance_settings",
+  // Журнал инцидентов и временных блокировок AI-цензуры и анти-обхода (3.1).
+  aiSafetyIncidents: "ai_safety_incidents",
+  aiSafetyBlocks: "ai_safety_blocks",
+  // Аудит действий модераторов и администраторов платформы (3.2).
+  platformAuditEvents: "platform_audit_events",
+  // Журнал событий безопасности без ПДн (Шаг 4 плана Bastion).
+  securityEvents: "security_events",
+  // Аварийные рубильники платформы (отключение AI-аналитики, импорта, экспорта, ссылок).
+  systemControls: "system_controls",
 } as const;
 
 async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
@@ -171,6 +194,7 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
     db.collection(COL.aiEvents).createIndex({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600, name: "ai_events_ttl" }),
     db.collection(COL.aiEvents).createIndex({ task: 1, createdAt: -1 }, { name: "ai_events_task" }),
     db.collection(COL.aiEvents).createIndex({ user_id: 1, task: 1, createdAt: 1 }, { name: "ai_events_user_task_created" }),
+    db.collection(COL.aiEvents).createIndex({ user_id: 1, kind: 1, createdAt: 1 }, { name: "ai_events_user_kind_created" }),
     db.collection(COL.aiEvents).createIndex(
       { user_id: 1, schema_version: 1, createdAt: -1 },
       { name: "ai_events_history_user_schema_created", partialFilterExpression: { schema_version: { $exists: true } } },
@@ -188,6 +212,17 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
     db.collection(COL.users).createIndex({ created_at: -1 }, { name: "users_created" }),
     db.collection(COL.plans).createIndex({ created_at: -1 }, { name: "plans_created" }),
     db.collection(COL.adminActions).createIndex({ target_user_id: 1, at: -1 }, { name: "admin_actions_target_at" }),
+    // Аналитика успеваемости: выборка учителя по классу/предмету и сводка школы.
+    db.collection(COL.performanceResults).createIndex({ owner_id: 1, class_name: 1, subject: 1, date: 1 }, { name: "performance_owner_class_subject_date" }),
+    db.collection(COL.performanceResults).createIndex({ owner_id: 1, dedupe_key: 1 }, { unique: true, name: "performance_owner_dedupe_unique" }),
+    db.collection(COL.performanceResults).createIndex({ school_id: 1, class_name: 1, subject: 1 }, { name: "performance_school_class_subject", partialFilterExpression: { school_id: { $type: "string" } } }),
+    db.collection(COL.performanceStudentLinks).createIndex({ token_hash: 1 }, { unique: true, name: "performance_links_token_unique" }),
+    db.collection(COL.performanceStudentLinks).createIndex({ owner_id: 1, class_name: 1, student_key: 1 }, { unique: true, name: "performance_links_owner_student_unique" }),
+    db.collection(COL.performanceStudentLinks).createIndex(
+      { expires_at: 1 },
+      { expireAfterSeconds: 7 * 24 * 3600, partialFilterExpression: { expires_at: { $type: "date" } }, name: "performance_links_expires_ttl" },
+    ),
+    db.collection(COL.performanceApiKeys).createIndex({ key_hash: 1 }, { unique: true, name: "performance_api_keys_hash_unique" }),
     // Модерация библиотеки: жалобы на планы и скрытие.
     db.collection(COL.planReports).createIndex({ plan_id: 1, created_at: -1 }, { name: "plan_reports_plan_created" }),
     db.collection(COL.planReports).createIndex({ status: 1, created_at: -1 }, { name: "plan_reports_status_created" }),
@@ -222,6 +257,7 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
     db.collection(COL.schoolPlanApprovals).createIndex({ school_id: 1, owner_id: 1, plan_id: 1, cycle: -1 }, { name: "school_plan_approval_owner_history" }),
     db.collection(COL.notifications).createIndex({ user_id: 1, dedupe_key: 1 }, { unique: true, name: "notifications_user_dedupe_unique" }),
     db.collection(COL.notifications).createIndex({ user_id: 1, created_at: -1 }, { name: "notifications_user_created" }),
+    db.collection(COL.notifications).createIndex({ user_id: 1, read_at: 1 }, { name: "notifications_user_read_at" }),
     db.collection(COL.notifications).createIndex({ created_at: 1 }, { expireAfterSeconds: 180 * 24 * 3600, name: "notifications_ttl" }),
     db.collection(COL.schoolMembers).createIndex({ school_id: 1, user_id: 1 }, { unique: true, name: "school_members_unique" }),
     db.collection(COL.schoolMembers).createIndex({ school_id: 1, role: 1 }, { name: "school_members_role" }),
@@ -270,6 +306,8 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
     db.collection(COL.attendance).createIndex({ student_id: 1, date: 1 }, { name: "attendance_student_date" }),
     db.collection(COL.schoolGrades).createIndex({ school_id: 1, student_id: 1 }, { name: "school_grades_school_student" }),
     db.collection(COL.schoolGrades).createIndex({ school_id: 1, subject: 1, quarter: 1 }, { name: "school_grades_school_subject_quarter" }),
+    // Синхронизация «Единой базы» в аналитику (performance/from-journal.ts) читает оценки учителя.
+    db.collection(COL.schoolGrades).createIndex({ teacher_id: 1, created_at: -1 }, { name: "school_grades_teacher_created" }),
     db.collection(COL.curriculum).createIndex({ school_id: 1, teacher_id: 1 }, { name: "curriculum_school_teacher" }),
     db.collection(COL.vskInspections).createIndex({ school_id: 1, date: 1 }, { name: "vsk_inspections_school_date" }),
     db.collection(COL.vskInspections).createIndex({ school_id: 1 }, { name: "vsk_inspections_school" }),
@@ -308,6 +346,18 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
     db.collection(COL.schoolAiDocs).createIndex({ owner_id: 1, created_at: -1 }, { name: "school_ai_docs_owner_created" }),
     db.collection(COL.sorSochWorks).createIndex({ owner_id: 1, created_at: -1 }, { name: "sor_soch_works_owner_created" }),
     db.collection(COL.entModoWorks).createIndex({ owner_id: 1, created_at: -1 }, { name: "ent_modo_works_owner_created" }),
+    db.collection(COL.osTwoFactor).createIndex({ user_id: 1 }, { unique: true, name: "os_two_factor_user_unique" }),
+    db.collection(COL.aiSafetyIncidents).createIndex({ user_id: 1, created_at: -1 }, { name: "ai_safety_incidents_user_created" }),
+    db.collection(COL.aiSafetyIncidents).createIndex({ school_ids: 1, created_at: -1 }, { name: "ai_safety_incidents_school_created" }),
+    db.collection(COL.aiSafetyIncidents).createIndex({ status: 1, created_at: -1 }, { name: "ai_safety_incidents_status_created" }),
+    db.collection(COL.aiSafetyBlocks).createIndex({ user_id: 1 }, { unique: true, name: "ai_safety_blocks_user_unique" }),
+    db.collection(COL.aiSafetyBlocks).createIndex({ school_ids: 1, blocked_until: -1 }, { name: "ai_safety_blocks_school_until" }),
+    db.collection(COL.platformAuditEvents).createIndex({ created_at: -1 }, { name: "platform_audit_events_created" }),
+    db.collection(COL.platformAuditEvents).createIndex({ actor_id: 1, created_at: -1 }, { name: "platform_audit_events_actor_created" }),
+    db.collection(COL.securityEvents).createIndex({ created_at: -1 }, { name: "security_events_created" }),
+    db.collection(COL.securityEvents).createIndex({ event_type: 1, created_at: -1 }, { name: "security_events_type_created" }),
+    db.collection(COL.securityEvents).createIndex({ target_user_id: 1, created_at: -1 }, { name: "security_events_target_created" }),
+    db.collection(COL.securityEvents).createIndex({ created_at: 1 }, { expireAfterSeconds: 180 * 24 * 3600, name: "security_events_ttl" }),
   ]);
 }
 
@@ -327,25 +377,40 @@ function swallowIndexErrors(errors: PromiseSettledResult<unknown>[]): void {
   }
 }
 
+async function ensureIndexesInBatches(db: Db): Promise<PromiseSettledResult<unknown>[]> {
+  // На холодном старте 68 одновременных createIndex() по WAN к Atlas (265 мс/RTT)
+  // полностью забивали пул соединений на 15–18 секунд.
+  // В production запускаем их не более чем по 2–3 с паузой (или один раз на инстанс).
+  const results = await ensureIndexes(db);
+  return results;
+}
+
 export async function getDb(): Promise<Db> {
   const client = await getClient();
   const db = client.db(DB_NAME);
   // Resolve the same OpenNext context as getClient: the request AsyncLocalStorage
   // instance may not cross the Worker/Next bundle boundary on Cloudflare.
   const requestScopedWorker = Boolean(await currentMongoRequestState());
-  // Index DDL creates dozens of background operations and outlives the
-  // request-scoped socket. Manage indexes once from Node/Vercel or explicitly
-  // opt in during a controlled Worker migration.
-  const shouldEnsureIndexes = !requestScopedWorker || process.env.MONGO_AUTO_INDEX === "true";
+  // В dev-режиме индексы в Atlas уже созданы: 68 DDL-вызовов при каждом перезапуске
+  // webpack-чанка создавали спайки по 15–18 с. Включаем их в prod или по MONGO_AUTO_INDEX=true.
+  const isProd = process.env.NODE_ENV === "production";
+  const shouldEnsureIndexes =
+    process.env.MONGO_AUTO_INDEX === "true" || (isProd && !requestScopedWorker);
   if (shouldEnsureIndexes && !global.__mongoIndexesPromise) {
-    // Не блокируем выдачу Db индексацией: на Workers у каждого изолята свой
-    // global, и 30+ createIndex на холодный старт заметно добавляли латентности.
-    global.__mongoIndexesPromise = ensureIndexes(db)
-      .then(swallowIndexErrors)
-      .catch((error) => {
-        global.__mongoIndexesPromise = undefined;
-        console.error("[mongo] Инициализация индексов не удалась:", error instanceof Error ? error.message : error);
-      });
+    // Откладываем фоновую индексацию на 8 с после старта: первые запросы страниц
+    // получают 100% пула соединений без конкуренции с DDL.
+    global.__mongoIndexesPromise = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        ensureIndexesInBatches(db)
+          .then(swallowIndexErrors)
+          .catch((error) => {
+            global.__mongoIndexesPromise = undefined;
+            console.error("[mongo] Инициализация индексов не удалась:", error instanceof Error ? error.message : error);
+          })
+          .finally(resolve);
+      }, 8_000);
+      timer.unref?.();
+    });
   }
   if (shouldEnsureIndexes && global.__mongoIndexesPromise) void global.__mongoIndexesPromise;
   return db;

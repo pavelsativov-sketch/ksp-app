@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Пользовательское соглашение" updated="[ДАТА — заполнить]">
+    <LegalPage title="Пользовательское соглашение" updated={OPERATOR.updatedDate}>
       <h2>1. Предмет соглашения</h2>
       <p>
         Настоящее Соглашение регулирует использование сервиса Mekty (далее — «Сервис») для подготовки краткосрочных и долгосрочных планов

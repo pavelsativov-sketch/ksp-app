@@ -5,6 +5,7 @@ import { COL, getDb } from "@/lib/mongo";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
 import { generateEntModoWork } from "@/lib/ai/ent-modo-generator";
 import { examKindSchema, type EntModoWork } from "@/lib/ai/ent-modo-models";
+import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,6 +69,18 @@ export const POST = withApiAuth(
   async ({ req, user }) => {
     const parsed = await parseJsonBody(req, createSchema);
     if (parsed.error) return parsed.error;
+
+    const guard = await guardAiRequest({
+      userId: user.id,
+      text: [
+        parsed.data.subject,
+        parsed.data.topicFocus,
+        ...parsed.data.learningObjectives,
+      ].filter(Boolean).join("\n"),
+      endpoint: "/api/ai/ent-modo",
+      lang: parsed.data.language === "kz" ? "kk" : "ru",
+    });
+    if (!guard.allowed) return guardErrorResponse(guard);
 
     const quota = await reserveQuotaOrResponse(user, "assist");
     if (!quota.ok) return quota.response;

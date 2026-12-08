@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { FileText, Layers, Presentation } from "lucide-react";
 import { ThreeStage } from "@/components/three/three-stage";
+import { AuthDomainBadge } from "@/components/auth/auth-domain-badge";
 import s from "./auth.module.css";
 
 type Mode = "login" | "register" | "recover";
@@ -61,6 +62,7 @@ export function AuthShell({ mode, locale, title, lead, formTitle, children }: { 
           )}
           <h2 id="auth-form-title" className={s.formTitle}>{formTitle}</h2>
           {children}
+          <AuthDomainBadge locale={locale} />
         </section>
       </div>
     </div>

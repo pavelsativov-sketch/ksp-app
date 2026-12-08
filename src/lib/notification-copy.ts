@@ -1,5 +1,7 @@
 import type { Locale } from "@/lib/i18n/dictionaries";
-import type { AppNotificationKind } from "@/lib/notification-types";
+import type { AppNotificationKind, AppNotificationParams } from "@/lib/notification-types";
+
+const str = (p: AppNotificationParams, k: string) => String(p[k] ?? "");
 
 export const notificationCopy: Record<Locale, {
   title: string;
@@ -10,6 +12,8 @@ export const notificationCopy: Record<Locale, {
   createdAt: string;
   error: string;
   kinds: Record<AppNotificationKind, string>;
+  /** Строка подробностей из params (если уведомление их несёт). */
+  details?: Partial<Record<AppNotificationKind, (p: AppNotificationParams) => string>>;
 }> = {
   ru: {
     title: "Уведомления",
@@ -30,6 +34,12 @@ export const notificationCopy: Record<Locale, {
       admin_feedback: "Новое обращение в поддержку",
       plan_activated: "Тариф успешно активирован",
       school_invite: "Приглашение в рабочее пространство школы",
+      performance_gap: "После загрузки оценок найдены пробелы по темам — откройте аналитику класса",
+      ai_safety_alert: "Сработала защита AI (попытка обхода цензуры или запрещённый запрос) — проверьте журнал безопасности",
+    },
+    details: {
+      performance_gap: (p) =>
+        `${str(p, "className")}, ${str(p, "subject")}: пробел по теме «${str(p, "topic")}» у ${str(p, "students")} ${Number(p.students) % 10 === 1 && Number(p.students) % 100 !== 11 ? "ученика" : "учеников"} (средний ${str(p, "avgPct")}%)`,
     },
   },
   kk: {
@@ -51,6 +61,12 @@ export const notificationCopy: Record<Locale, {
       admin_feedback: "Қолдау қызметіне жаңа хабарлама",
       plan_activated: "Тариф сәтті белсендірілді",
       school_invite: "Мектеп кеңістігіне шақыру",
+      performance_gap: "Бағаларды жүктегеннен кейін тақырыптар бойынша олқылықтар табылды — сынып талдауын ашыңыз",
+      ai_safety_alert: "AI қорғанысы іске қосылды (цензураны айналып өту немесе тыйым салынған сұрау) — қауіпсіздік журналын тексеріңіз",
+    },
+    details: {
+      performance_gap: (p) =>
+        `${str(p, "className")}, ${str(p, "subject")}: «${str(p, "topic")}» тақырыбы бойынша ${str(p, "students")} оқушыда олқылық (орташа ${str(p, "avgPct")}%)`,
     },
   },
 };

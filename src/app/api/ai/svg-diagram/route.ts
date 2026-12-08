@@ -8,6 +8,7 @@ import {
   svgToBase64,
   svgToDataUri,
 } from "@/lib/ai/svg-diagram";
+import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 export const runtime = "nodejs";
 
@@ -28,9 +29,20 @@ export const POST = withApiAuth(
     requireMongo: true,
     errorMessage: "Не удалось построить учебную схему",
   },
-  async ({ req }) => {
+  async ({ req, user }) => {
     const parsed = await parseJsonBody(req, requestSchema);
     if (parsed.error) return parsed.error;
+
+    const guardText =
+      "spec" in parsed.data
+        ? JSON.stringify(parsed.data.spec).slice(0, 1500)
+        : [parsed.data.prompt, parsed.data.topic, parsed.data.subject].filter(Boolean).join("\n");
+    const guard = await guardAiRequest({
+      userId: user.id,
+      text: guardText,
+      endpoint: "/api/ai/svg-diagram",
+    });
+    if (!guard.allowed) return guardErrorResponse(guard);
 
     const spec =
       "spec" in parsed.data

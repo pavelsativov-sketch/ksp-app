@@ -10,6 +10,7 @@ import { ensureArmanPvTextbookIngested } from "@/lib/rag/armanpv";
 import { summarizeRagUse } from "@/lib/rag/metadata";
 import { matchObjectives } from "@/lib/goso/match";
 import { AI_HISTORY_SCHEMA_VERSION, buildHistoryParams, computeParamsHash, logAiHistory } from "@/lib/ai/history";
+import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 const bodySchema = z.object({
   grade: z.coerce.number().int().min(1).max(11),
@@ -55,6 +56,21 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  const guard = await guardAiRequest({
+    userId: auth.user.id,
+    text: [
+      parsed.data.subject,
+      parsed.data.topic,
+      parsed.data.section,
+      parsed.data.previousTopic,
+      parsed.data.previousHomework,
+      ...(parsed.data.learningObjectives ?? []),
+    ].filter(Boolean).join("\n"),
+    endpoint: "/api/ai/generate",
+    lang: parsed.data.language === "kz" ? "kk" : "ru",
+  });
+  if (!guard.allowed) return guardErrorResponse(guard);
 
   const quota = await reserveQuotaOrResponse(auth.user, "generation");
   if (!quota.ok) return quota.response;

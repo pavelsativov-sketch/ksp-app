@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Check, Copy, Home, Loader2, X } from "lucide-react";
+import { Check, Copy, FileDown, Home, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { assignmentPreviewCopy } from "@/components/assignments/assignment-previ
 import type { PublicTask } from "@/lib/ksp/live-quiz";
 import { copyText } from "@/lib/clipboard";
 import { homeworkShareMessage } from "@/lib/share/messengers";
+import { MathText } from "@/lib/math/render-math";
 
 export interface AssignableTask {
   ref: string;
@@ -153,17 +154,17 @@ export function AssignHomeworkButton({
   function previewDetails(task: PublicTask) {
     switch (task.type) {
       case "MCQ":
-        return <ol className="ml-5 list-[upper-alpha] space-y-1">{task.options.map((option, index) => <li key={index}>{option}</li>)}</ol>;
+        return <ol className="ml-5 list-[upper-alpha] space-y-1 text-sm">{task.options.map((option, index) => <li key={index}><MathText text={option} /></li>)}</ol>;
       case "TRUE_FALSE":
         return <p className="text-sm text-muted-foreground">{copy.booleanTrue} / {copy.booleanFalse}</p>;
       case "SHORT_ANSWER":
         return <div className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">{copy.answerField}</div>;
       case "FILL_BLANK":
-        return <p className="text-sm">{task.template}</p>;
+        return <p className="text-sm leading-relaxed"><MathText text={task.template} /></p>;
       case "MATCHING":
-        return <div className="space-y-2"><ul className="space-y-1">{task.left.map((left, index) => <li key={index}>{left} <span aria-hidden="true">→</span> ______</li>)}</ul><p className="text-xs text-muted-foreground">{task.right.join(" · ")}</p></div>;
+        return <div className="space-y-2 text-sm"><ul className="space-y-1">{task.left.map((left, index) => <li key={index}><MathText text={left} /> <span aria-hidden="true">→</span> ______</li>)}</ul><p className="text-xs text-muted-foreground"><MathText text={task.right.join(" · ")} /></p></div>;
       case "ORDERING":
-        return <ol className="ml-5 list-decimal space-y-1">{task.items.map((item, index) => <li key={index}>{item}</li>)}</ol>;
+        return <ol className="ml-5 list-decimal space-y-1 text-sm">{task.items.map((item, index) => <li key={index}><MathText text={item} /></li>)}</ol>;
       case "NUMERIC":
         return <div className="flex items-center gap-2"><div className="h-9 flex-1 rounded-md border border-border px-3 py-2 text-sm text-muted-foreground">{copy.answerField}</div>{task.unit && <span className="text-sm">{task.unit}</span>}</div>;
     }
@@ -275,8 +276,8 @@ export function AssignHomeworkButton({
                     <li key={`${task.id}-${index}`}>
                       <article className="space-y-2 rounded-xl border border-border bg-surface p-3">
                         <p className="text-xs font-semibold text-muted-foreground">{copy.taskOf(index + 1, previewTasks.length)} · {copy.points(task.points)}</p>
-                        <h3 className="text-sm font-semibold">{task.question}</h3>
-                        {task.hint && <p className="text-xs text-warning">{copy.hintLabel} {task.hint}</p>}
+                        <h3 className="text-sm font-semibold leading-snug"><MathText text={task.question} /></h3>
+                        {task.hint && <p className="text-xs text-warning">{copy.hintLabel} <MathText text={task.hint} /></p>}
                         {previewDetails(task)}
                       </article>
                     </li>
@@ -331,6 +332,12 @@ export function AssignHomeworkButton({
                   locale={locale}
                 />
               </div>
+              <Button asChild variant="secondary" className="w-full">
+                <a href={`/api/offline/export?assignmentId=${created.id}`} download>
+                  <FileDown className="size-4" />
+                  {locale === "kk" ? "Офлайн нұсқаны жүктеу (.html)" : "Скачать офлайн-версию (.html)"}
+                </a>
+              </Button>
               <Button asChild variant="outline" className="w-full">
                 <Link href={`/assignments/${created.id}`}>{copy.manageResults}</Link>
               </Button>

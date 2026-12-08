@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAccessiblePlan, getSubjectById } from "@/lib/plans-repo";
+import { getClassById } from "@/lib/classes";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb, COL, isMongoConfigured } from "@/lib/mongo";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,7 @@ import { getComments, getReviews, getUserNames, toPublicComment, toPublicReview 
 import type { PublicComment, PublicReview } from "@/lib/comments";
 import { log } from "@/lib/logger";
 import type { LessonPlanRow } from "@/lib/types/ksp";
-import { Archive, Clock, Download, Edit, FileSpreadsheet, Gamepad2, Grid3x3, History as HistoryIcon, Layers, MessageSquareText, PlusCircle, Presentation, Printer, Radio, ScrollText, Users } from "lucide-react";
+import { Archive, ClipboardCheck, Clock, Download, Edit, FileSpreadsheet, Gamepad2, Grid3x3, History as HistoryIcon, Layers, MessageSquareText, PlusCircle, Presentation, Printer, Radio, ScrollText, Users } from "lucide-react";
 import { ThreeStage } from "@/components/three/three-stage";
 import l from "@/components/app/lesson.module.css";
 
@@ -180,7 +181,7 @@ export default async function PlanViewPage({
     }
   };
 
-  const [subjectName, approval, likeState, comments, reviews, printWatermark, canUseKtp] = await Promise.all([
+  const [subjectName, approval, likeState, comments, reviews, printWatermark, canUseKtp, linkedClass] = await Promise.all([
     loadSubjectName(),
     loadApproval(),
     loadLikes(),
@@ -189,6 +190,7 @@ export default async function PlanViewPage({
     // Печатная версия (PDF через браузер) — с пометкой для Free/анонима.
     resolveWatermark(user),
     loadCanUseKtp(),
+    isOwner && user && plan.class_id ? getClassById(user.id, plan.class_id).catch(() => null) : Promise.resolve(null),
   ]);
   const { approvalSchool, dict } = approval;
   const approvalClassNames = approval.classNames;
@@ -205,11 +207,32 @@ export default async function PlanViewPage({
     ...(plan.content?.stages?.middle?.tasks || []),
     ...(plan.content?.stages?.end?.tasks || [])
   ];
+  const classLabelForLesson = linkedClass?.name || plan.content?.header?.grade?.trim() || "";
+  const classRosterBadge = linkedClass
+    ? [
+        linkedClass.name,
+        linkedClass.studentsCount !== null ? `${linkedClass.studentsCount} уч.` : null,
+        linkedClass.boysCount !== null || linkedClass.girlsCount !== null
+          ? `М ${linkedClass.boysCount ?? "—"} / Д ${linkedClass.girlsCount ?? "—"}`
+          : null,
+        linkedClass.subgroups.length > 0 ? `${linkedClass.subgroups.length} подгр.` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
+  const journalQuickParams = new URLSearchParams();
+  if (classLabelForLesson) journalQuickParams.set("class", classLabelForLesson);
+  if (subjectName && subjectName !== "—") journalQuickParams.set("subject", subjectName);
+  if (plan.content?.header?.date && /^\d{4}-\d{2}-\d{2}$/.test(plan.content.header.date)) {
+    journalQuickParams.set("date", plan.content.header.date);
+  }
+  const journalHref = journalQuickParams.size > 0 ? `/gradebook?${journalQuickParams.toString()}` : "/gradebook";
+
   return (
     <div className="mx-auto max-w-[1200px] space-y-5 px-4 py-4 md:px-6">
       <header className={`${l.banner} no-print`}>
         <div className={l.bannerCopy}>
-          <p className={l.bannerMeta}>{[subjectName, `${plan.grade} класс`].filter(Boolean).join(" · ")}</p>
+          <p className={l.bannerMeta}>{[subjectName, classRosterBadge || `${plan.grade} класс`].filter(Boolean).join(" · ")}</p>
           <h1 className={l.bannerTitle}>{plan.content?.topic || plan.title}</h1>
           <div className={l.bannerActions}>
             <Button asChild>
@@ -217,6 +240,13 @@ export default async function PlanViewPage({
                 <Clock /> {approvalLocale === "kk" ? "Сабақ өткізу (Таймер)" : "Провести урок (Таймер)"}
               </Link>
             </Button>
+            {isOwner && (
+              <Button asChild variant="outline">
+                <Link href={journalHref}>
+                  <ClipboardCheck /> {approvalLocale === "kk" ? "Қатысу және бағалар" : "Отметка и оценки"}
+                </Link>
+              </Button>
+            )}
             {isOwner && (
               <AssignHomeworkButton
                 planId={plan.id}
@@ -232,6 +262,13 @@ export default async function PlanViewPage({
                 }))}
               />
             )}
+            {isOwner && hasTasks(plan) && (
+              <Button asChild variant="outline">
+                <a href={`/api/offline/export?planId=${plan.id}`} download>
+                  <Download /> {approvalLocale === "kk" ? "Офлайн тест (.html)" : "Офлайн-тест (.html)"}
+                </a>
+              </Button>
+            )}
             <Button asChild variant="outline">
               <a href={`/api/export/zip/${plan.id}`}>
                 <Archive /> {approvalLocale === "kk" ? "Толық жинақ (.zip)" : "Весь комплект (.zip)"}
@@ -243,7 +280,7 @@ export default async function PlanViewPage({
                 topic={plan.content?.topic || plan.title}
                 subjectName={subjectName}
                 grade={plan.grade}
-                classLabel={plan.content?.header?.grade}
+                classLabel={classLabelForLesson || undefined}
                 date={plan.content?.header?.date}
                 learningObjectives={handoutKspContext?.learningObjectives ?? []}
                 homework={plan.content?.stages?.end?.homework}
@@ -293,7 +330,12 @@ export default async function PlanViewPage({
             <div className={l.tiles}>
               <div id="material-interactive" className={l.tile} data-tone="violet"><Gamepad2 aria-hidden="true" className={l.tileIcon} /><b>Интерактив</b><p>Live-квиз, пропуски, пары, порядок: выберите формат.</p>
                 {isOwner ? <InteractiveButton planId={plan.id} /> : <p className={l.note}>Доступен автору плана.</p>}
-                {isOwner && hasTasks(plan) && <Button asChild variant="outline"><Link href={`/quiz/host/${plan.id}`}><Radio /> Live-квиз</Link></Button>}
+                {isOwner && hasTasks(plan) && (
+                  <div className={l.tileRow}>
+                    <Button asChild variant="outline"><Link href={`/quiz/host/${plan.id}`}><Radio /> Live-квиз</Link></Button>
+                    <Button asChild variant="outline"><a href={`/api/offline/export?planId=${plan.id}`} download><Download /> HTML</a></Button>
+                  </div>
+                )}
               </div>
               <div id="material-worksheet" className={l.tile} data-tone="blue"><FileSpreadsheet aria-hidden="true" className={l.tileIcon} /><b>Рабочий лист</b><p>Красочный лист A4 (+ версия ООП): печать, PDF или Word.</p>
                 <WorksheetButton planId={plan.id} topic={plan.content?.topic || plan.title} subject={subjectName} grade={plan.grade} language={plan.language} kspContext={handoutKspContext} footer={plan.content.header.school || plan.content.header.teacherName || undefined} />

@@ -40,6 +40,7 @@ const SYSTEM_PROMPT = `Ты — агент в рабочей области Mekt
 - createPresentation — собрать интерактивную презентацию к плану урока (planId) с сохранением в конструкторе /plans/<planId>/presentation и экспортом .pptx;
 - assignHomework — выдать интерактивное онлайн-ДЗ по плану урока (генерирует задания при необходимости и возвращает 6-значный код и ссылку /a/<код> для класса);
 - createSchoolDoc — сформировать официальный школьный документ ('vsk-spravka', 'characteristic', 'homeroom', 'iom') и сохранить его в школьном разделе;
+- savePerformanceRows — сохранить оценки и посещаемость, прочитанные из журнала BilimClass, в аналитику успеваемости Mekty: rows — строки шаблона (studentName, date ДД.ММ.ГГГГ, score, maxScore, kind: текущая/СОР/СОЧ, topic — тема урока из КТП, attendance: Н/Б/П/ОП), className и subject общие для порции. Передавай только то, что реально видно в журнале; длинный журнал — порциями до 1500 строк;
 - finishTask — завершить задачу с итоговым summary.
 Если просят составить КСП, КТП, СОР/СОЧ, презентацию, выдать онлайн-ДЗ или составить справку ВШК/характеристику/ИОМ/классный час — обязательно вызывай соответствующие инструменты продукта, а не пиши документ обычным текстом в чат: так материал сохранится в аккаунте учителя со ссылками. В итоге перечисли, что создано, и дай ссылки.
 Правила: делай шаги по одному, после каждого инструмента анализируй результат.
@@ -79,6 +80,7 @@ const TOOL_SCHEMAS = [
   { type: 'function' as const, function: { name: 'createPresentation', description: 'Собрать интерактивную презентацию к плану урока (planId) и сохранить в конструкторе слайдов', parameters: { type: 'object', properties: { planId: { type: 'string', description: 'ID плана из createKsp/listPlans (или пусто для последнего)' }, theme: { type: 'string', enum: ['network', 'lavender', 'ocean', 'sunset'] } }, required: [] } } },
   { type: 'function' as const, function: { name: 'assignHomework', description: 'Выдать онлайн-ДЗ по плану урока: вернёт 6-значный код и ссылку /a/<код> для учеников', parameters: { type: 'object', properties: { planId: { type: 'string' }, title: { type: 'string' }, daysValid: { type: 'number' } }, required: [] } } },
   { type: 'function' as const, function: { name: 'createSchoolDoc', description: 'Создать официальный школьный документ (справка ВШК, характеристика, классный час, ИОМ)', parameters: { type: 'object', properties: { docType: { type: 'string', enum: ['vsk-spravka', 'characteristic', 'homeroom', 'iom'] }, title: { type: 'string' }, details: { type: 'string' }, language: { type: 'string', enum: ['ru', 'kz'] } }, required: ['docType', 'title', 'details'] } } },
+  { type: 'function' as const, function: { name: 'savePerformanceRows', description: 'Сохранить оценки/посещаемость из журнала BilimClass в аналитику успеваемости Mekty (только реально прочитанные значения)', parameters: { type: 'object', properties: { className: { type: 'string', description: 'Класс, например «7А»' }, subject: { type: 'string' }, rows: { type: 'array', items: { type: 'object', properties: { studentName: { type: 'string' }, date: { type: 'string', description: 'ДД.ММ.ГГГГ или ГГГГ-ММ-ДД' }, score: { type: 'string', description: 'Оценка 1–10, балл или «15/20»' }, maxScore: { type: 'string' }, kind: { type: 'string', description: 'текущая, СОР, СОЧ' }, topic: { type: 'string', description: 'Тема урока из КТП' }, attendance: { type: 'string', description: 'Н, Б, П, ОП' } }, required: ['studentName', 'date'] } } }, required: ['rows'] } } },
   { type: 'function' as const, function: { name: 'finishTask', description: 'Завершить задачу с итогом', parameters: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] } } },
 ];
 
@@ -672,6 +674,7 @@ function humanToolCall(name: string, args: Record<string, unknown>): string {
     case 'assignHomework': return 'Выдаю онлайн-ДЗ по коду классу';
     case 'createSchoolDoc': return `Составляю школьный документ: ${String(args.title ?? args.docType ?? '')}`.slice(0, 300);
     case 'listPlans': return 'Смотрю ваши планы';
+    case 'savePerformanceRows': return `Сохраняю оценки ${String(args.className ?? '')} в аналитику Mekty`.slice(0, 200);
     case 'finishTask': return 'Завершаю задачу';
     default: return `Вызов ${name}`;
   }
@@ -685,6 +688,7 @@ function humanToolResult(name: string, resultStr: string): string {
     if (name === 'browserType') return parsed.typed ? `Введено: «${parsed.typed}»` : parsed.error ?? '';
     if (name === 'runCommand') return parsed.error ?? `Код завершения ${String(parsed.exitCode ?? '?')}: ${String(parsed.stdout ?? parsed.stderr ?? '').slice(0, 250)}`;
     if (name === 'createKsp' || name === 'createKtp' || name === 'createSorSoch' || name === 'createPresentation' || name === 'assignHomework' || name === 'createSchoolDoc') return parsed.success === false ? (parsed.error ?? 'Не удалось создать материал') : (parsed.message ?? 'Готово');
+    if (name === 'savePerformanceRows') return parsed.success === false ? (parsed.error ?? 'Не удалось сохранить оценки') : (parsed.message ?? 'Оценки сохранены');
     if (name === 'listPlans') return parsed.success === false ? (parsed.error ?? '') : 'Планы получены';
     if (name === 'listFiles') return parsed.files?.length ? parsed.files.join(', ') : '(песочница пуста)';
     return parsed.message ?? parsed.error ?? parsed.output?.slice(0, 200) ?? 'готово';
