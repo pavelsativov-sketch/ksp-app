@@ -1,21 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowRight, CheckCircle2, CreditCard, KeyRound, Loader2, School } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, School } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-type LeadKind = "purchase_pro" | "school_lead";
+type LeadKind = "school_lead" | "support";
 
 export function PricingLeadButton({
-  kind,
+  kind = "school_lead",
   label,
   className,
 }: {
-  kind: LeadKind;
+  kind?: LeadKind;
   label: string;
   className?: string;
 }) {
@@ -23,15 +22,12 @@ export function PricingLeadButton({
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [organization, setOrganization] = useState("");
-  const [planPeriod, setPlanPeriod] = useState<"month" | "quarter" | "year">("month");
   const [teachersCount, setTeachersCount] = useState("15");
   const [message, setMessage] = useState("");
   const [website, setWebsite] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
-
-  const isPro = kind === "purchase_pro";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -47,8 +43,7 @@ export function PricingLeadButton({
           name: name.trim(),
           contact: contact.trim(),
           organization: organization.trim() || undefined,
-          planPeriod: isPro ? planPeriod : undefined,
-          teachersCount: !isPro && Number(teachersCount) > 0 ? Number(teachersCount) : undefined,
+          teachersCount: Number(teachersCount) > 0 ? Number(teachersCount) : undefined,
           message: message.trim() || undefined,
           website,
         }),
@@ -76,15 +71,15 @@ export function PricingLeadButton({
         }}
         className={className}
       >
-        {isPro ? <CreditCard aria-hidden="true" className="size-4" /> : <School aria-hidden="true" className="size-4" />}
+        <School aria-hidden="true" className="size-4" />
         {label}
-        {!isPro && <ArrowRight aria-hidden="true" className="size-4" />}
+        <ArrowRight aria-hidden="true" className="size-4" />
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg rounded-2xl border border-border bg-surface p-6">
           <DialogTitle className="editorial-display text-2xl">
-            {isPro ? "Подключить Учитель Pro (Kaspi / счёт)" : "Заявка на подключение школы"}
+            Заявка на подключение школы
           </DialogTitle>
 
           {submitted ? (
@@ -94,22 +89,12 @@ export function PricingLeadButton({
                 <div className="space-y-1">
                   <p className="font-semibold">Заявка принята!</p>
                   <p className="text-muted-foreground">
-                    {isPro
-                      ? "Мы свяжемся с вами по указанному контакту (WhatsApp / email), отправим ссылку на оплату Kaspi и персональный код активации Pro."
-                      : "Менеджер по работе со школами свяжется с вами для демонстрации платформы и расчёта стоимости на педколлектив."}
+                    Команда Mekty свяжется с вами по указанному контакту для демонстрации платформы и настройки школы.
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap justify-between gap-2">
-                {isPro && (
-                  <Link
-                    href="/redeem"
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline"
-                  >
-                    <KeyRound className="size-4" /> У меня уже есть код
-                  </Link>
-                )}
-                <Button type="button" onClick={() => setOpen(false)} className="ml-auto">
+              <div className="flex justify-end">
+                <Button type="button" onClick={() => setOpen(false)}>
                   Готово
                 </Button>
               </div>
@@ -127,27 +112,9 @@ export function PricingLeadButton({
                 className="hidden"
               />
 
-              {isPro && (
-                <div className="grid gap-1.5">
-                  <label htmlFor="lead-period" className="font-medium">
-                    Период подписки
-                  </label>
-                  <select
-                    id="lead-period"
-                    value={planPeriod}
-                    onChange={(e) => setPlanPeriod(e.target.value as "month" | "quarter" | "year")}
-                    className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="month">1 месяц — 2 490 ₸</option>
-                    <option value="quarter">Четверть (3 месяца) — 5 990 ₸</option>
-                    <option value="year">Учебный год — 19 900 ₸ (выгодно)</option>
-                  </select>
-                </div>
-              )}
-
               <div className="grid gap-1.5">
                 <label htmlFor="lead-name" className="font-medium">
-                  {isPro ? "Ваше ФИО" : "ФИО директора / завуча"}
+                  ФИО директора / завуча
                 </label>
                 <Input
                   id="lead-name"
@@ -162,7 +129,7 @@ export function PricingLeadButton({
 
               <div className="grid gap-1.5">
                 <label htmlFor="lead-contact" className="font-medium">
-                  WhatsApp / телефон или Email для получения кода
+                  WhatsApp / телефон или Email
                 </label>
                 <Input
                   id="lead-contact"
@@ -175,36 +142,34 @@ export function PricingLeadButton({
                 />
               </div>
 
-              {!isPro && (
-                <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
-                  <div className="grid gap-1.5">
-                    <label htmlFor="lead-org" className="font-medium">
-                      Школа и город / район
-                    </label>
-                    <Input
-                      id="lead-org"
-                      required
-                      maxLength={200}
-                      value={organization}
-                      onChange={(e) => setOrganization(e.target.value)}
-                      placeholder="Школа-гимназия №15, Алматы"
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <label htmlFor="lead-teachers" className="font-medium">
-                      Педагогов
-                    </label>
-                    <Input
-                      id="lead-teachers"
-                      type="number"
-                      min={1}
-                      max={2000}
-                      value={teachersCount}
-                      onChange={(e) => setTeachersCount(e.target.value)}
-                    />
-                  </div>
+              <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
+                <div className="grid gap-1.5">
+                  <label htmlFor="lead-org" className="font-medium">
+                    Школа и город / район
+                  </label>
+                  <Input
+                    id="lead-org"
+                    required
+                    maxLength={200}
+                    value={organization}
+                    onChange={(e) => setOrganization(e.target.value)}
+                    placeholder="Школа-гимназия №15, Алматы"
+                  />
                 </div>
-              )}
+                <div className="grid gap-1.5">
+                  <label htmlFor="lead-teachers" className="font-medium">
+                    Педагогов
+                  </label>
+                  <Input
+                    id="lead-teachers"
+                    type="number"
+                    min={1}
+                    max={2000}
+                    value={teachersCount}
+                    onChange={(e) => setTeachersCount(e.target.value)}
+                  />
+                </div>
+              </div>
 
               <div className="grid gap-1.5">
                 <label htmlFor="lead-msg" className="font-medium">
@@ -216,11 +181,7 @@ export function PricingLeadButton({
                   maxLength={1000}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder={
-                    isPro
-                      ? "Например: нужен счёт Kaspi Pay на этот номер"
-                      : "Удобное время для звонка или вопросы по договору"
-                  }
+                  placeholder="Удобное время для связи или вопросы по подключению"
                 />
               </div>
 
@@ -236,7 +197,7 @@ export function PricingLeadButton({
                 </Button>
                 <Button type="submit" disabled={pending}>
                   {pending && <Loader2 className="size-4 animate-spin" />}
-                  {isPro ? "Запросить счёт Kaspi / код" : "Отправить заявку"}
+                  Отправить заявку
                 </Button>
               </div>
             </form>
@@ -262,46 +223,45 @@ export function PublicSupportForm() {
       <div className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm">
         <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" />
         <div>
-          <p className="font-semibold">Сообщение отправлено!</p>
+          <p className="font-semibold">Обращение отправлено!</p>
           <p className="mt-1 text-muted-foreground">
-            Мы получили ваше обращение и ответим по указанному контакту в течение рабочего дня.
+            Мы получили ваше сообщение и свяжемся по указанному контакту в ближайшее время.
           </p>
         </div>
       </div>
     );
   }
 
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "support",
+          name: name.trim(),
+          contact: contact.trim(),
+          organization: organization.trim() || undefined,
+          message: message.trim(),
+          website,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!res.ok || !data?.ok) throw new Error(data?.error || "Не удалось отправить сообщение");
+      setDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка отправки");
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
-    <form
-      className="space-y-4 text-left text-sm"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (pending) return;
-        setPending(true);
-        setError(null);
-        try {
-          const res = await fetch("/api/leads", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              kind: "support",
-              name: name.trim(),
-              contact: contact.trim(),
-              organization: organization.trim() || undefined,
-              message: message.trim(),
-              website,
-            }),
-          });
-          const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-          if (!res.ok || !data?.ok) throw new Error(data?.error || "Не удалось отправить обращение");
-          setDone(true);
-        } catch (err) {
-          setError(err instanceof Error ? err.message : "Ошибка отправки");
-        } finally {
-          setPending(false);
-        }
-      }}
-    >
+    <form onSubmit={submit} className="space-y-4 text-sm">
       <input
         type="text"
         name="website"
@@ -312,71 +272,28 @@ export function PublicSupportForm() {
         aria-hidden="true"
         className="hidden"
       />
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
-          <label htmlFor="pub-name" className="font-medium">
-            Ваше имя
-          </label>
-          <Input
-            id="pub-name"
-            required
-            minLength={2}
-            maxLength={120}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Имя и фамилия"
-          />
+          <label htmlFor="pub-name" className="font-medium">Ваше имя</label>
+          <Input id="pub-name" required minLength={2} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Айгуль Сериковна" />
         </div>
         <div className="grid gap-1.5">
-          <label htmlFor="pub-contact" className="font-medium">
-            Email или WhatsApp для ответа
-          </label>
-          <Input
-            id="pub-contact"
-            required
-            minLength={5}
-            maxLength={160}
-            value={contact}
-            onChange={(e) => setContact(e.target.value)}
-            placeholder="teacher@school.kz или +7 777…"
-          />
+          <label htmlFor="pub-contact" className="font-medium">Email или WhatsApp</label>
+          <Input id="pub-contact" required minLength={5} maxLength={160} value={contact} onChange={(e) => setContact(e.target.value)} placeholder="teacher@school.kz или +7 777 …" />
         </div>
       </div>
       <div className="grid gap-1.5">
-        <label htmlFor="pub-org" className="font-medium">
-          Школа / город (необязательно)
-        </label>
-        <Input
-          id="pub-org"
-          maxLength={200}
-          value={organization}
-          onChange={(e) => setOrganization(e.target.value)}
-          placeholder="Например: СШ №24, Астана"
-        />
+        <label htmlFor="pub-org" className="font-medium">Школа / организация (необязательно)</label>
+        <Input id="pub-org" maxLength={200} value={organization} onChange={(e) => setOrganization(e.target.value)} placeholder="Школа-гимназия №15, Алматы" />
       </div>
       <div className="grid gap-1.5">
-        <label htmlFor="pub-msg" className="font-medium">
-          Вопрос, заявка школы или помощь со входом
-        </label>
-        <Textarea
-          id="pub-msg"
-          required
-          minLength={5}
-          maxLength={3000}
-          rows={4}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          placeholder="Опишите ваш вопрос или оставьте заявку на подключение…"
-        />
+        <label htmlFor="pub-msg" className="font-medium">Сообщение</label>
+        <Textarea id="pub-msg" required minLength={5} maxLength={1000} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Опишите вопрос, пожелание или запрос на подключение школы" />
       </div>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       <Button type="submit" disabled={pending}>
         {pending && <Loader2 className="size-4 animate-spin" />}
-        Отправить сообщение
+        Отправить обращение
       </Button>
     </form>
   );

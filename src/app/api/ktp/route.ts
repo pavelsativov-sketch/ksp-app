@@ -24,10 +24,10 @@ export async function POST(request: Request) {
     try {
       const usage = await getPlanForUser(auth.user.id);
       if (usage.limits.ktp !== true) {
-        return errorResponse("Календарно-тематический план доступен на тарифе Pro.", 403);
+        return errorResponse("Календарно-тематический план временно недоступен.", 403);
       }
     } catch {
-      return errorResponse("Проверка тарифа временно недоступна.", 503);
+      return errorResponse("Проверка доступа временно недоступна.", 503);
     }
 
     // Bound the actual stream, not just the untrusted Content-Length header.

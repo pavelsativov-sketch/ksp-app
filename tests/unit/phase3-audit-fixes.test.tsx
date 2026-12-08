@@ -101,11 +101,11 @@ describe("Phase 3 audit fixes", () => {
     expect(container.textContent).toContain("4");
   });
 
-  it("opens Pro purchase lead modal without requiring login", () => {
-    render(<PricingLeadButton kind="purchase_pro" label="Купить Pro (Kaspi / заявка)" />);
-    fireEvent.click(screen.getByRole("button", { name: /Купить Pro/i }));
-    expect(screen.getByText(/Подключить Учитель Pro/i)).toBeTruthy();
-    expect(screen.getByLabelText(/Ваше ФИО/i)).toBeTruthy();
+  it("opens school connection lead modal without requiring login or payment", () => {
+    render(<PricingLeadButton kind="school_lead" label="Подключить школу" />);
+    fireEvent.click(screen.getByRole("button", { name: /Подключить школу/i }));
+    expect(screen.getByText(/Заявка на подключение школы/i)).toBeTruthy();
+    expect(screen.getByLabelText(/ФИО директора/i)).toBeTruthy();
   });
 
   it("renders personal teacher dashboard, classes, and attendance without NoSchool wall", () => {

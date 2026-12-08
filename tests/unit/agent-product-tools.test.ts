@@ -187,11 +187,12 @@ describe("createKtp", () => {
     expect(text).not.toMatch(/\| — \|\s*$/m);
   });
 
-  it("на бесплатном тарифе честно сообщает, что нужен Pro", async () => {
+  it("при отключённом доступе к КТП честно сообщает об этом без упоминания Pro", async () => {
     mock.getPlanForUser.mockResolvedValue({ limits: { ktp: false } });
     const result = await productTools.createKtp({ planId: PLAN_ID }, { userId: USER, taskId: "t" });
     expect(result).toMatchObject({ success: false });
-    expect((result as { error: string }).error).toContain("Pro");
+    expect((result as { error: string }).error).toContain("временно недоступен");
+    expect((result as { error: string }).error).not.toContain("Pro");
     expect(mock.getPlanById).not.toHaveBeenCalled();
   });
 

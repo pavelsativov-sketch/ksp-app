@@ -37,14 +37,14 @@ export async function POST(request: Request) {
     const quota = usage.limits.textbooks;
     if (quota <= 0) {
       return NextResponse.json(
-        { error: "Загрузка учебников доступна на тарифе Pro. Обложите урок учебником на Pro." },
+        { error: "Загрузка учебников временно недоступна." },
         { status: 403 },
       );
     }
     const current = await db.collection(COL.textbooks).countDocuments({ owner_id: user.id });
     if (current >= quota) {
       return NextResponse.json(
-        { error: `На тарифе доступно ${quota} учебник(ов). Удалите лишний, чтобы загрузить новый.`, current, quota },
+        { error: `Можно хранить до ${quota} учебник(ов). Удалите лишний, чтобы загрузить новый.`, current, quota },
         { status: 403 },
       );
     }

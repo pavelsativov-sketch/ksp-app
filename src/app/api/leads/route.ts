@@ -10,25 +10,18 @@ import type { FeedbackCategory } from "@/lib/feedback";
 export const runtime = "nodejs";
 
 const leadSchema = z.object({
-  kind: z.enum(["purchase_pro", "school_lead", "support"]),
+  kind: z.enum(["school_lead", "support"]),
   name: z.string().trim().min(2, "Укажите имя").max(120),
   contact: z.string().trim().min(5, "Укажите телефон / WhatsApp или email").max(160),
   organization: z.string().trim().max(200).optional(),
-  planPeriod: z.enum(["month", "quarter", "year"]).optional(),
   teachersCount: z.number().int().min(1).max(2000).optional(),
   message: z.string().trim().max(3000).optional(),
   /** Honeypot-поле от спам-ботов: должно быть пустым. */
   website: z.string().max(0).optional(),
 });
 
-const PERIOD_LABEL: Record<"month" | "quarter" | "year", string> = {
-  month: "1 месяц (2 490 ₸)",
-  quarter: "Четверть / 3 мес. (5 990 ₸)",
-  year: "Учебный год (19 900 ₸)",
-};
-
 /**
- * POST /api/leads — приём заявок на покупку Pro, подключение школы и обращений
+ * POST /api/leads — приём заявок на подключение школы и обращений
  * в поддержку (в том числе от незарегистрированных директоров/учителей).
  */
 export async function POST(request: Request) {
@@ -61,19 +54,10 @@ export async function POST(request: Request) {
   const data = parsed.data;
   const user = await getCurrentUser().catch(() => null);
 
-  const category: FeedbackCategory =
-    data.kind === "purchase_pro"
-      ? "purchase_pro"
-      : data.kind === "school_lead"
-        ? "school_lead"
-        : "general";
+  const category: FeedbackCategory = data.kind === "school_lead" ? "school_lead" : "general";
 
   const lines: string[] = [];
-  if (data.kind === "purchase_pro") {
-    lines.push(
-      `Заявка на покупку тарифа Учитель Pro: ${PERIOD_LABEL[data.planPeriod ?? "month"]}.`,
-    );
-  } else if (data.kind === "school_lead") {
+  if (data.kind === "school_lead") {
     lines.push(
       `Заявка на подключение школы${data.organization ? ` «${data.organization}»` : ""}${
         data.teachersCount ? ` (~${data.teachersCount} учителей)` : ""
@@ -108,14 +92,8 @@ export async function POST(request: Request) {
     });
 
     const insertedId = result.insertedId.toHexString();
-    const notifyKind =
-      data.kind === "purchase_pro"
-        ? "admin_lead_pro"
-        : data.kind === "school_lead"
-          ? "admin_lead_school"
-          : "admin_feedback";
+    const notifyKind = data.kind === "school_lead" ? "admin_lead_school" : "admin_feedback";
     const titleMap = {
-      purchase_pro: "Новая заявка на Учитель Pro",
       school_lead: "Новая заявка на подключение школы",
       support: "Новое обращение в поддержку Mekty",
     } as const;

@@ -119,11 +119,11 @@ describe("POST /api/ktp", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({ error: "Не удалось создать КТП. Попробуйте ещё раз." });
   });
-  it("denies free plans with 403 (KTP is a Pro feature)", async () => {
+  it("denies when KTP limit flag is disabled without mentioning Pro tariff", async () => {
     mocks.quota.mockResolvedValue({ limits: { ktp: false } });
     const response = await POST(request({ planId, topics: ["Тема"] }));
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "Календарно-тематический план доступен на тарифе Pro." });
+    expect(await response.json()).toEqual({ error: "Календарно-тематический план временно недоступен." });
     expect(mocks.plan).not.toHaveBeenCalled();
   });
   it("returns 503 when the tariff check is unavailable", async () => {

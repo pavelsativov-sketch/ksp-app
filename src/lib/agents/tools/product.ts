@@ -214,7 +214,7 @@ export const productTools = {
       const { getPlanForUser } = await import('@/lib/billing/quota');
       const usage = await getPlanForUser(ctx.userId);
       if (usage.limits.ktp !== true) {
-        return { success: false, error: 'Календарно-тематический план доступен на тарифе Pro. Сообщи об этом пользователю.' };
+        return { success: false, error: 'Календарно-тематический план временно недоступен. Сообщи об этом пользователю.' };
       }
       const { ktpRequestSchema, buildKtp } = await import('@/lib/ktp');
       const request = ktpRequestSchema.safeParse(parsed.data);
