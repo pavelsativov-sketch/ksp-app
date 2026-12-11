@@ -21,6 +21,6 @@ export function PlanOnboarding({ examples, dashboard = false, selectedKey }: { e
     <p className="mt-2 text-sm text-muted-foreground">{ob.noAi}</p>
     <div className="mt-5 flex flex-wrap gap-3">{examples.map((example) => <Button key={example.key} asChild variant={selectedKey === example.key ? "secondary" : "outline"}><Link href={exampleHref(example)} aria-current={selectedKey === example.key ? "true" : undefined}>{fill(ob.exampleLink, { subject: example.subjectName, grade: example.plan.grade })}</Link></Button>)}</div>
     {selectedKey && <p role="status" className="mt-4 text-sm">{ob.opened}</p>}
-    <div className="mt-5"><Button asChild variant={dashboard ? "default" : "ghost"}><Link href="/plans/new">{dashboard ? ob.createManuallyDash : ob.createManually}</Link></Button></div>
+    <div className="mt-5"><Button asChild variant={dashboard ? "default" : "ghost"}><Link href="/plans/new?mode=manual">{dashboard ? ob.createManuallyDash : ob.createManually}</Link></Button></div>
   </section>;
 }

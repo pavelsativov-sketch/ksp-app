@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Lobster, Lora, Geist_Mono, Manrope, Nunito, Unbounded } from "next/font/google";
+import { Lobster, Manrope, Nunito } from "next/font/google";
 import Link from "next/link";
 import { Menu } from "lucide-react";
 import Image from "next/image";
@@ -26,17 +26,13 @@ import { RegisterSW } from "@/components/pwa/register-sw";
 import { AppShell } from "@/components/app/app-shell";
 import styles from "@/components/landing/site-chrome.module.css";
 
-const inter = Inter({ variable: "--font-inter", subsets: ["latin", "cyrillic"], display: "swap" });
-const lora = Lora({ variable: "--font-lora", subsets: ["latin", "cyrillic"], style: ["normal", "italic"], display: "swap", preload: false });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin", "cyrillic"], display: "swap", preload: false });
+// Только реально используемые шрифты (проверено поиском var(--font-*)):
+// Manrope — весь интерфейс, Nunito — лендинг и шапка, Lobster — заголовки рабочего
+// листа. Serif и mono берутся системные (Georgia / ui-monospace) — без загрузки файлов.
 // cyrillic-ext: без него казахские буквы (ә, ғ, қ, ң, ө, ұ, ү, һ) падают в системный шрифт.
 const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin", "cyrillic", "cyrillic-ext"], display: "swap" });
-const nunito = Nunito({ variable: "--font-nunito", subsets: ["latin", "cyrillic"], display: "swap", preload: false });
-// Выразительный широкий шрифт для крупных заголовков (есть кириллица). В плотных
-// интерфейсах не используется: только лендинг, вход и заставки.
-const unbounded = Unbounded({ variable: "--font-unbounded", subsets: ["latin", "cyrillic", "cyrillic-ext"], weight: ["500", "700", "800"], display: "swap", preload: false });
-// Заголовок и плашки рабочего листа, как на образцах учителя. preload: false — файл
-// шрифта качается только там, где лист открыт, а не на каждой странице.
+const nunito = Nunito({ variable: "--font-nunito", subsets: ["latin", "cyrillic", "cyrillic-ext"], display: "swap", preload: false });
+// preload: false — файл шрифта качается только там, где лист открыт, а не на каждой странице.
 const lobster = Lobster({ variable: "--font-lobster", weight: "400", subsets: ["latin", "cyrillic", "cyrillic-ext"], display: "swap", preload: false });
 
 export const metadata: Metadata = {
@@ -136,7 +132,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   );
 
   return (
-    <html lang={locale} data-scroll-behavior="smooth" suppressHydrationWarning className={`${inter.variable} ${lora.variable} ${geistMono.variable} ${manrope.variable} ${nunito.variable} ${unbounded.variable} ${lobster.variable} h-full antialiased`}>
+    <html lang={locale} data-scroll-behavior="smooth" suppressHydrationWarning className={`${manrope.variable} ${nunito.variable} ${lobster.variable} h-full antialiased`}>
       <head>
         {/* Тема применяется до первой отрисовки — иначе при перезагрузке
             страница на мгновение показывается светлой. */}

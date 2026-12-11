@@ -5,7 +5,8 @@ import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
 import { listRecords } from "@/lib/performance/repo";
 import { syncPracticeResults } from "@/lib/performance/from-assignments";
-import { askAssistant, buildDataContext, detectLang, type AskResult } from "@/lib/performance/ask";
+import { askAssistant, askAssistantLabeled, buildDataContext, detectLang, withAskNames, type AskResult } from "@/lib/performance/ask";
+import { getThresholds } from "@/lib/performance/settings";
 import { guardAiRequest } from "@/lib/ai/guard";
 import { factsHash } from "@/lib/performance/explain";
 import { cacheGet, cacheSet } from "@/lib/performance/recommend";
@@ -54,24 +55,28 @@ export async function POST(request: Request) {
     );
   }
 
-  let records;
+  let records, th;
   try {
     await syncPracticeResults(auth.user.id);
-    records = await listRecords(auth.user.id, { className: className || undefined, subject: subject || undefined });
+    [records, th] = await Promise.all([
+      listRecords(auth.user.id, { className: className || undefined, subject: subject || undefined }),
+      getThresholds(auth.user.id),
+    ]);
   } catch {
     return NextResponse.json({ error: locale === "kk" ? "Үлгерім деректері уақытша қолжетімсіз." : "Данные успеваемости временно недоступны." }, { status: 503 });
   }
-  const ctx = buildDataContext(records, lang);
+  const ctx = buildDataContext(records, lang, th);
   if (!ctx.facts.length) return NextResponse.json(await askAssistant(question, ctx, lang));
 
+  // Ключ хешируется в cacheSet; в кэше — ответ с метками S1…, имена подставляются здесь.
   const cacheKey = ["ask", auth.user.id, lang, question.toLowerCase(), factsHash(ctx.facts), ctx.names.join("|")].join("|");
-  const cached = cacheGet<AskResult>(cacheKey);
-  if (cached) return NextResponse.json(cached);
+  const cached = await cacheGet<AskResult>(cacheKey);
+  if (cached) return NextResponse.json(withAskNames(cached, ctx.names));
 
   const quota = await reserveQuotaOrResponse(auth.user, "assist");
   if (!quota.ok) return quota.response;
-  const result = await askAssistant(question, ctx, lang);
+  const result = await askAssistantLabeled(question, ctx, lang);
   await quota.reservation.finalize(result.source === "ai").catch(() => {});
-  if (result.source === "ai") cacheSet(cacheKey, result);
-  return NextResponse.json(result);
+  if (result.source === "ai") await cacheSet(cacheKey, result);
+  return NextResponse.json(withAskNames(result, ctx.names));
 }

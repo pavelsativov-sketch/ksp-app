@@ -8,6 +8,8 @@ import { toCsv } from "@/lib/school-report-export";
 import { listRecords } from "@/lib/performance/repo";
 import { buildExportSheets, sheetsToCsvRows } from "@/lib/performance/export-report";
 import { buildXlsx } from "@/lib/performance/xlsx";
+import { getThresholds } from "@/lib/performance/settings";
+import { resolveStudentRef } from "@/lib/performance/student-ref";
 import { isEmergencyDisabled, logSecurityEvent } from "@/lib/security/emergency";
 
 const querySchema = z.object({
@@ -51,9 +53,11 @@ export async function GET(req: Request) {
     const rl = await checkRateLimitAsync(`perf-export:${auth.user.id}`, 30, 60_000);
     if (!rl.ok) return NextResponse.json({ error: "Слишком много выгрузок, подождите минуту" }, { status: 429 });
 
-    const records = await listRecords(auth.user.id, { className: q.class, subject: q.subject });
+    const [records, th] = await Promise.all([listRecords(auth.user.id, { className: q.class, subject: q.subject }), getThresholds(auth.user.id)]);
     const locale = await getLocale();
-    const sheets = buildExportSheets(records, { className: q.class, subject: q.subject, studentKey: q.student }, locale);
+    // ?student= — непрозрачный id; старый формат (ключ-ФИО) ещё принимаем.
+    const studentKey = q.student ? (resolveStudentRef(auth.user.id, records, q.student)?.studentKey ?? q.student) : undefined;
+    const sheets = buildExportSheets(records, { className: q.class, subject: q.subject, studentKey }, locale, th);
     if (!sheets) return NextResponse.json({ error: locale === "kk" ? "Жүктеуге деректер жоқ" : "Нет данных для выгрузки" }, { status: 404 });
 
     const name = fileName([q.class, q.subject, q.student], q.format);

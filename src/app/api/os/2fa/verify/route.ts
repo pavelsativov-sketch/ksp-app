@@ -15,7 +15,7 @@ const verifySchema = z.object({
 /**
  * POST /api/os/2fa/verify — подтверждение 6-значного TOTP-кода или резервного кода.
  * При первичном входе активирует 2FA и один раз возвращает 8 резервных кодов.
- * При успехе выставляет httpOnly SameSite=Strict cookie `mekty_os_2fa`.
+ * При успехе выставляет httpOnly SameSite=Lax cookie `mekty_os_2fa` (см. session-token.ts).
  */
 export async function POST(req: Request) {
   const auth = await requireApiAuth();

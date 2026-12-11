@@ -6,7 +6,7 @@
  * Анализ (engine.ts) работает только с этим форматом и не знает об источниках.
  */
 
-export const PERFORMANCE_SOURCES = ["excel", "bilimclass", "assignment", "offline", "api", "demo", "manual"] as const;
+export const PERFORMANCE_SOURCES = ["excel", "bilimclass", "assignment", "offline", "api", "demo", "manual", "quiz"] as const;
 export type PerformanceSource = (typeof PERFORMANCE_SOURCES)[number];
 
 /** Вид работы: текущая оценка, СОР, СОЧ, тест, домашнее задание, отметка посещаемости. */
@@ -44,6 +44,18 @@ export interface PerformanceRecord {
 
 export function studentKeyOf(name: string): string {
   return name.toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+const LATIN_TO_CYRILLIC: Record<string, string> = { A: "А", B: "В", C: "С", E: "Е", H: "Н", K: "К", M: "М", O: "О", P: "Р", T: "Т", X: "Х" };
+const CLASS_RE = /^(\d{1,2})\s*[-–—]?\s*[«"'“„]?\s*([A-Za-zА-ЯЁа-яёӘәҒғҚқҢңӨөҰұҮүҺһІі])\s*[»"'”]?$/u;
+
+/** «7а», «7-А», «7 «А»», «7A» (латиница) → «7А». Прочие названия («7 класс») — как есть. */
+export function normalizeClassName(raw: string): string {
+  const v = raw.trim().replace(/\s+/g, " ");
+  const m = CLASS_RE.exec(v);
+  if (!m) return v;
+  const letter = m[2]!.toLocaleUpperCase("ru");
+  return `${m[1]}${LATIN_TO_CYRILLIC[letter] ?? letter}`;
 }
 
 /** Пороги уровня освоения, %. Совпадают с примером из задания: 42% — пробел, 75% — норма. */

@@ -12,7 +12,6 @@ const mock = vi.hoisted(() => ({
   generate: vi.fn(),
   insertOne: vi.fn(),
   find: vi.fn(),
-  getPlanForUser: vi.fn(),
   getPlanById: vi.fn(),
   getSubjectByName: vi.fn(),
   getSubjectById: vi.fn(),
@@ -21,7 +20,7 @@ const mock = vi.hoisted(() => ({
   complete: vi.fn(),
 }));
 
-vi.mock("@/lib/billing/quota", () => ({ reserveQuota: mock.reserveQuota, getPlanForUser: mock.getPlanForUser }));
+vi.mock("@/lib/billing/quota", () => ({ reserveQuota: mock.reserveQuota }));
 vi.mock("@/lib/ai/generate", () => ({ generateKspWithModel: mock.generate }));
 vi.mock("@/lib/ai/sor-soch-generator", () => ({ generateSorSochWork: mock.sorSoch }));
 vi.mock("@/lib/ai/providers", () => ({ executeWithFallback: mock.complete }));
@@ -155,7 +154,6 @@ describe("createKtp", () => {
   };
 
   beforeEach(() => {
-    mock.getPlanForUser.mockResolvedValue({ limits: { ktp: true } });
     mock.getPlanById.mockResolvedValue(plan);
     mock.getSubjectById.mockResolvedValue({ id: "c".repeat(24), name_ru: "Математика", name_kz: null });
   });
@@ -185,15 +183,6 @@ describe("createKtp", () => {
     expect(text).toContain("Цель 2 — Складывает дроби");
     // Колонка «Цели» больше не пустая.
     expect(text).not.toMatch(/\| — \|\s*$/m);
-  });
-
-  it("при отключённом доступе к КТП честно сообщает об этом без упоминания Pro", async () => {
-    mock.getPlanForUser.mockResolvedValue({ limits: { ktp: false } });
-    const result = await productTools.createKtp({ planId: PLAN_ID }, { userId: USER, taskId: "t" });
-    expect(result).toMatchObject({ success: false });
-    expect((result as { error: string }).error).toContain("временно недоступен");
-    expect((result as { error: string }).error).not.toContain("Pro");
-    expect(mock.getPlanById).not.toHaveBeenCalled();
   });
 
   it("не отдаёт чужой план", async () => {

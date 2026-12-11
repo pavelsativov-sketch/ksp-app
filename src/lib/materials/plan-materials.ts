@@ -1,5 +1,5 @@
-import { COL, getDb } from "@/lib/mongo";
-import { getPlanById } from "@/lib/plans-repo";
+import { COL, getDb, toObjectId } from "@/lib/mongo";
+import { getPlanById, type PlanDoc } from "@/lib/plans-repo";
 import type { MaterialKind, StageKey } from "@/lib/types/ksp";
 import type { WorksheetTask } from "@/lib/handouts/types";
 
@@ -76,6 +76,52 @@ export async function listPlanMaterials(planId: string, ownerId: string): Promis
     .sort({ updated_at: -1 })
     .toArray();
   return docs.map((doc) => ({ kind: doc.kind, stage: doc.stage, title: doc.title, updatedAt: doc.updated_at.toISOString() }));
+}
+
+export interface LessonMaterialsGroup {
+  planId: string;
+  title: string;
+  grade: number;
+  subjectId: string | null;
+  updatedAt: string;
+  materials: PlanMaterialSummary[];
+}
+
+/** Сколько материалов смотрим для «Моих материалов»: 8 видов × 60+ уроков. */
+const OWNER_MATERIALS_LIMIT = 500;
+
+/**
+ * «Мои материалы»: всё, что создано для уроков владельца, сгруппировано по уроку.
+ * Материалы удалённых уроков не показываем. Поиск — по теме урока и названию материала.
+ */
+export async function listMaterialsByLesson(ownerId: string, query = ""): Promise<LessonMaterialsGroup[]> {
+  const docs = await (await collection())
+    .find({ owner_id: ownerId }, { projection: { payload: 0 } })
+    .sort({ updated_at: -1 })
+    .limit(OWNER_MATERIALS_LIMIT)
+    .toArray();
+  const ids = [...new Set(docs.map((doc) => doc.plan_id))].map(toObjectId).filter((id) => id !== null);
+  if (ids.length === 0) return [];
+  const plans = await (await getDb())
+    .collection<PlanDoc>(COL.plans)
+    .find({ _id: { $in: ids }, owner_id: ownerId }, { projection: { title: 1, grade: 1, subject_id: 1, "content.topic": 1 } })
+    .toArray();
+  const byId = new Map(plans.map((plan) => [String(plan._id), plan]));
+  const needle = query.trim().toLocaleLowerCase("ru");
+  const groups = new Map<string, LessonMaterialsGroup>();
+  for (const doc of docs) {
+    const plan = byId.get(doc.plan_id);
+    if (!plan) continue;
+    let group = groups.get(doc.plan_id);
+    if (!group) {
+      group = { planId: doc.plan_id, title: plan.content?.topic || plan.title, grade: plan.grade, subjectId: plan.subject_id, updatedAt: doc.updated_at.toISOString(), materials: [] };
+      groups.set(doc.plan_id, group);
+    }
+    group.materials.push({ kind: doc.kind, stage: doc.stage, title: doc.title, updatedAt: doc.updated_at.toISOString() });
+  }
+  const all = [...groups.values()];
+  if (!needle) return all;
+  return all.filter((g) => [g.title, ...g.materials.map((m) => m.title)].some((text) => text.toLocaleLowerCase("ru").includes(needle)));
 }
 
 export async function getPlanMaterial(planId: string, ownerId: string, kind: MaterialKind): Promise<PlanMaterialDoc | null> {

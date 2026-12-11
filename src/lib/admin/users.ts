@@ -1,7 +1,6 @@
 import "server-only";
 import { COL, getDb, toObjectId } from "@/lib/mongo";
 import type { UserDoc } from "@/lib/auth";
-import { bonusGenerations, effectiveLimits, effectivePlan, type UserBillingFields } from "@/lib/billing/plans";
 import { utcMonthWindow } from "@/lib/billing/quota";
 import { AdminError, limitAdmin, requireAdmin } from "./auth";
 import { parseAdminQuery, userSearchFilter, type AdminSearchParams } from "./queries";
@@ -10,7 +9,7 @@ const DAY = 86_400_000;
 const PAGE_SIZE = 25;
 const CHART_DAYS = 30;
 const options = { maxTimeMS: 10000 };
-type AdminUser = UserDoc & UserBillingFields;
+type AdminUser = UserDoc;
 const iso = (value?: Date | null) => value instanceof Date ? value.toISOString() : null;
 const dayKey = (value: Date) => value.toISOString().slice(0, 10);
 
@@ -39,7 +38,7 @@ export async function getAdminOverview() {
   const slot = (from: Date) => ({ kind: "slot", task: "generation", createdAt: { $gte: from } });
   const failures = (from: Date) => ({ kind: "telemetry", ok: false, createdAt: { $gte: from } });
   const [
-    totalUsers, new7, new30, plans7, plans30, gen7, gen30, fail7, fail30, proUsers,
+    totalUsers, new7, new30, plans7, plans30, gen7, gen30, fail7, fail30,
     active, usersDaily, plansDaily, generationsDaily,
   ] = await Promise.all([
     users.countDocuments({}, options),
@@ -51,7 +50,6 @@ export async function getAdminOverview() {
     events.countDocuments(slot(since(30)), options),
     events.countDocuments(failures(since(7)), options),
     events.countDocuments(failures(since(30)), options),
-    users.countDocuments({ plan: "pro", $or: [{ plan_expires_at: null }, { plan_expires_at: { $gt: now } }] }, options),
     // Активный = менял план или обращался к AI за 7 дней; объединение считается в Mongo.
     plans.aggregate<{ count: number }>([
       { $match: { updated_at: { $gte: since(7) } } }, { $project: { _id: 0, u: "$owner_id" } },
@@ -68,7 +66,6 @@ export async function getAdminOverview() {
     totalUsers, newUsers7: new7, newUsers30: new30,
     activeUsers7: active[0]?.count ?? 0,
     plans7, plans30, generations7: gen7, generations30: gen30, failures7: fail7, failures30: fail30,
-    tiers: { pro: proUsers, free: totalUsers - proUsers },
     daily: fillDays(now, { users: usersDaily, plans: plansDaily, generations: generationsDaily }),
   };
 }
@@ -87,7 +84,7 @@ export async function listAdminUsers(input: AdminSearchParams) {
   const page = Math.min(requested, pages);
   const rows = await users.find(filter, {
     ...options,
-    projection: { _id: 1, email: 1, full_name: 1, created_at: 1, plan: 1, plan_expires_at: 1, bonus_generations: 1, bonus_generations_month: 1 },
+    projection: { _id: 1, email: 1, full_name: 1, created_at: 1 },
   }).sort({ created_at: -1, _id: -1 }).skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).toArray();
   const ids = rows.map((u) => u._id.toHexString());
   const [usage, planStats, lastAi] = ids.length ? await Promise.all([
@@ -114,8 +111,7 @@ export async function listAdminUsers(input: AdminSearchParams) {
       const latest = [planMap.get(id)?.last, aiMap.get(id)].filter((d): d is Date => d instanceof Date).sort((a, b) => b.getTime() - a.getTime())[0];
       return {
         id, email: u.email, name: u.full_name, createdAt: iso(u.created_at),
-        plan: effectivePlan(u, now), expiresAt: iso(u.plan_expires_at),
-        generationsUsed: used.get(id) ?? 0, generationsLimit: effectiveLimits(u, now).kspPerMonth,
+        generationsUsed: used.get(id) ?? 0,
         plansCount: planMap.get(id)?.count ?? 0, lastActivity: iso(latest),
       };
     }),
@@ -130,7 +126,7 @@ export async function getAdminUserDetail(userId: string) {
   const db = await getDb();
   const user = await db.collection<AdminUser>(COL.users).findOne({ _id: id }, {
     ...options,
-    projection: { _id: 1, email: 1, full_name: 1, created_at: 1, plan: 1, plan_expires_at: 1, bonus_generations: 1, bonus_generations_month: 1 },
+    projection: { _id: 1, email: 1, full_name: 1, created_at: 1 },
   });
   if (!user) throw new AdminError(404, "Пользователь не найден.");
   const now = new Date();
@@ -150,16 +146,9 @@ export async function getAdminUserDetail(userId: string) {
       .sort({ at: -1 }).limit(20).toArray(),
   ]);
   const count = (task: string) => usage.find((r) => r._id === task)?.count ?? 0;
-  const limits = effectiveLimits(user, now);
   return {
     id: userId, email: user.email, name: user.full_name, createdAt: iso(user.created_at),
-    plan: effectivePlan(user, now), storedPlan: user.plan ?? "free", expiresAt: iso(user.plan_expires_at),
-    bonusPermanent: user.bonus_generations ?? 0, bonusThisMonth: bonusGenerations(user, now) - (user.bonus_generations ?? 0),
-    usage: {
-      generations: { used: count("generation"), limit: limits.kspPerMonth },
-      assist: { used: count("assist"), limit: limits.assistPerMonth },
-      images: { used: count("image"), limit: limits.images },
-    },
+    usage: { generations: count("generation"), assist: count("assist"), images: count("image") },
     plansCount,
     recentPlans: recentPlans.map((p) => ({ id: String(p._id), title: typeof p.title === "string" ? p.title : "Без названия", updatedAt: iso(p.updated_at as Date) })),
     recentEvents: recentEvents.map((e) => ({ id: String(e._id), task: String(e.task ?? "—"), kind: String(e.kind ?? "—"), ok: e.ok !== false, at: iso(e.createdAt as Date) })),

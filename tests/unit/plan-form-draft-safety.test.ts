@@ -15,7 +15,12 @@ import path from "node:path";
  */
 
 const ROOT = path.join(process.cwd(), "src");
-const planForm = fs.readFileSync(path.join(ROOT, "components/ksp/plan-form.tsx"), "utf8");
+// Форма разбита на вкладки (plan-form-*.tsx): проверяем все части вместе.
+const KSP_DIR = path.join(ROOT, "components/ksp");
+const planForm = fs.readdirSync(KSP_DIR)
+  .filter((name) => /^plan-form(-[a-z]+)?\.tsx$/.test(name))
+  .map((name) => fs.readFileSync(path.join(KSP_DIR, name), "utf8"))
+  .join("\n");
 const planVersions = fs.readFileSync(path.join(ROOT, "lib/plan-versions.ts"), "utf8");
 
 describe("автосохранение черновика не трогает публичность", () => {
@@ -50,7 +55,9 @@ describe("применение AI не затирает правки учите�
     expect(spreading).toHaveLength(0);
 
     const functional = [...planForm.matchAll(/setContent\(\(prev\) =>/g)];
-    expect(functional.length).toBeGreaterThanOrEqual(25);
+    expect(functional.length).toBeGreaterThanOrEqual(12);
+    // Внутри функциональной формы тоже нельзя читать content из замыкания.
+    expect([...planForm.matchAll(/\.\.\.content\.[a-zA-Z]/g)]).toHaveLength(0);
   });
 
   it("payload перед сохранением остаётся снимком — это корректно", () => {

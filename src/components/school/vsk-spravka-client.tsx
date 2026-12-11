@@ -21,7 +21,7 @@ function getDayTick(): number {
 export function VskSpravkaClient({ locale = "ru" }: { locale?: "ru" | "kk" } = {}) {
   const isKk = locale === "kk";
   const [inspectionType, setInspectionType] = useState("Посещение и анализ уроков педагогов");
-  const [target, setTarget] = useState("Учителя естественно-математического цикла (5–9 классы)");
+  const [target, setTarget] = useState("");
   const [inboxDate, setInboxDate] = useState<string | null>(null);
   const dateTick = useSyncExternalStore(
     subscribeDayTick,
@@ -29,12 +29,8 @@ export function VskSpravkaClient({ locale = "ru" }: { locale?: "ru" | "kk" } = {
     () => null,
   );
   const date = inboxDate ?? (dateTick === null ? "" : new Date().toLocaleDateString("ru-RU"));
-  const [purpose, setPurpose] = useState(
-    "Определение соответствия поурочного планирования требованиям ГОСО, эффективность использования формативного оценивания",
-  );
-  const [notes, setNotes] = useState(
-    "Большинство педагогов используют критериальное оценивание. У двух молодых специалистов выявлены затруднения с дифференциацией заданий на этапе закрепления.",
-  );
+  const [purpose, setPurpose] = useState("");
+  const [notes, setNotes] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -141,6 +137,7 @@ export function VskSpravkaClient({ locale = "ru" }: { locale?: "ru" | "kk" } = {
               type="text"
               value={target}
               onChange={(e) => setTarget(e.target.value)}
+              placeholder={isKk ? "Мысалы: жаратылыстану-математика циклының мұғалімдері (5–9 сыныптар)" : "Например: учителя естественно-математического цикла (5–9 классы)"}
               className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-rose-500"
             />
           </div>
@@ -165,6 +162,7 @@ export function VskSpravkaClient({ locale = "ru" }: { locale?: "ru" | "kk" } = {
             <textarea
               value={purpose}
               onChange={(e) => setPurpose(e.target.value)}
+              placeholder={isKk ? "Мысалы: сабақ жоспарларының МЖМБС талаптарына сәйкестігі" : "Например: соответствие поурочных планов требованиям ГОСО"}
               rows={2}
               className="mt-1 w-full rounded-lg border bg-background p-2.5 text-xs outline-none focus:border-rose-500"
             />
@@ -177,6 +175,7 @@ export function VskSpravkaClient({ locale = "ru" }: { locale?: "ru" | "kk" } = {
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
+              placeholder={isKk ? "Тексеру кезінде нақты байқағаныңызды жазыңыз" : "Опишите, что фактически увидели при проверке"}
               rows={3}
               className="mt-1 w-full rounded-lg border bg-background p-2.5 text-xs outline-none focus:border-rose-500"
             />

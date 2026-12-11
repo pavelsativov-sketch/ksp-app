@@ -3,9 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FileText, Image as ImageIcon, Music, Film, Archive, Code,
-  LayoutGrid, List, RefreshCw, File, Loader2, Terminal, Upload, Pencil,
+  LayoutGrid, List, RefreshCw, File, Loader2, FolderOpen, Upload, Pencil,
 } from 'lucide-react';
-import { useWorkspaceStore } from '@/lib/store/workspace';
 
 interface FsItem {
   name: string;
@@ -25,12 +24,6 @@ const ACCEPT = TEXT_EXTENSIONS.map((ext) => `.${ext}`).join(',');
  * Файловый менеджер показывает содержимое личного изолированного workspace.
  */
 export function FileManagerApp() {
-  // Открытие файла в редакторе идёт через хранилище рабочей области.
-  // Раньше кнопка «В редактор» отправляла событие window, на которое
-  // подписывалась только двухпанельная раскладка /school. На
-  // полноэкранной /school/workspace подписчика не было — кнопка выглядела
-  // рабочей и молча ничего не делала.
-  const openInEditor = useWorkspaceStore((s) => s.openInEditor);
   const [files, setFiles] = useState<FsItem[] | null>(null);
   const [view, setView] = useState<'grid' | 'list'>('list');
   const [selected, setSelected] = useState<{ name: string; content: string; truncated: boolean } | null>(null);
@@ -209,7 +202,7 @@ export function FileManagerApp() {
   return (
     <div className="flex h-full flex-col bg-surface text-foreground">
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-        <Terminal className="size-3.5 text-emerald-700" />
+        <FolderOpen className="size-3.5 text-primary" />
         <span className="min-w-0 flex-1 truncate tabular-nums text-[11px] text-muted-foreground">
           Файлы рабочей области
         </span>
@@ -259,11 +252,11 @@ export function FileManagerApp() {
       )}
 
       {files === null && (
-        <p className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Читаю песочницу…</p>
+        <p className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Загружаю файлы…</p>
       )}
       {files?.length === 0 && (
         <p className="flex flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
-          Песочница пуста. Как только агент создаст файлы — они появятся здесь.
+          Файлов пока нет. Как только агент создаст файл или вы загрузите свой — он появится здесь.
         </p>
       )}
       {error && <p className="p-3 text-xs text-danger">{error}</p>}
@@ -313,13 +306,6 @@ export function FileManagerApp() {
           <div className="flex shrink-0 items-center gap-2 px-3 py-1.5">
             <FileText className="size-3.5 text-primary" />
             <span className="min-w-0 flex-1 truncate tabular-nums text-[11px]">{selected.name}</span>
-            <button
-              type="button"
-              onClick={() => openInEditor(selected.name)}
-              className="rounded px-1.5 py-0.5 text-[10px] text-primary hover:bg-muted"
-            >
-              В редактор
-            </button>
             <button
               type="button"
               onClick={() => void renameFile(selected.name)}

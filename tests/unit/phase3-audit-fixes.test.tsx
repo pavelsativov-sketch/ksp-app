@@ -2,12 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { HomeworkRunner } from "@/components/assignments/homework-runner";
-import { PricingLeadButton } from "@/components/pricing/pricing-lead-modal";
-import {
-  PersonalAttendanceView,
-  PersonalClassesView,
-  PersonalSchoolDashboard,
-} from "@/components/school/personal-school-views";
+import { PublicSupportForm } from "@/components/feedback/public-support-form";
+import { PersonalSchoolDashboard } from "@/components/school/personal-school-views";
 import type { TeacherJournalAnalytics } from "@/lib/journal";
 import { buildPresentonLessonContent } from "@/lib/materials/presenton";
 import { emptyKsp } from "@/lib/types/ksp";
@@ -101,25 +97,17 @@ describe("Phase 3 audit fixes", () => {
     expect(container.textContent).toContain("4");
   });
 
-  it("opens school connection lead modal without requiring login or payment", () => {
-    render(<PricingLeadButton kind="school_lead" label="Подключить школу" />);
-    fireEvent.click(screen.getByRole("button", { name: /Подключить школу/i }));
-    expect(screen.getByText(/Заявка на подключение школы/i)).toBeTruthy();
-    expect(screen.getByLabelText(/ФИО директора/i)).toBeTruthy();
+  it("renders the public support form without requiring login", () => {
+    render(<PublicSupportForm />);
+    expect(screen.getByLabelText(/Ваше имя/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Отправить обращение/i })).toBeTruthy();
   });
 
-  it("renders personal teacher dashboard, classes, and attendance without NoSchool wall", () => {
+  it("renders the personal teacher dashboard with a connect-school prompt instead of a NoSchool wall", () => {
     render(<PersonalSchoolDashboard data={sampleAnalytics} />);
     expect(screen.getByText(/Обзор классов, журнала и КТП/i)).toBeTruthy();
     expect(screen.getByText("100%")).toBeTruthy();
-    cleanup();
-
-    render(<PersonalClassesView data={sampleAnalytics} />);
-    expect(screen.getByText("7А")).toBeTruthy();
-    cleanup();
-
-    render(<PersonalAttendanceView data={sampleAnalytics} />);
-    expect(screen.getAllByText("75%").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("link", { name: /Подключить или создать школу/ }).getAttribute("href")).toBe("/school/create");
   });
 
   it("formats lesson content for Presenton AI deck generation", () => {

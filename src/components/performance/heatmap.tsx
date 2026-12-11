@@ -9,6 +9,7 @@ import { LEVEL_CLASS, LevelLegend, fmt, fmtPct, levelLabel, type Levels } from "
 export function Heatmap({
   students,
   topics,
+  refs,
   studentQuery,
   isKk,
   levels,
@@ -16,6 +17,8 @@ export function Heatmap({
   students: StudentMastery[];
   /** Темы в порядке изучения (по первой дате). */
   topics: string[];
+  /** studentKey → непрозрачный id для URL (student-ref.ts). */
+  refs: Record<string, string>;
   /** Query-строка для ссылки на страницу ученика, например «?class=7А&subject=Математика». */
   studentQuery: string;
   isKk: boolean;
@@ -50,7 +53,7 @@ export function Heatmap({
               return (
                 <tr key={s.studentKey}>
                   <th scope="row" className="sticky left-0 z-10 border-t border-line bg-surface px-2 py-1 text-left font-medium">
-                    <Link href={`/analytics/student/${encodeURIComponent(s.studentKey)}${studentQuery}`} className="hover:text-primary hover:underline">
+                    <Link href={`/analytics/student/${refs[s.studentKey]}${studentQuery}`} className="hover:text-primary hover:underline">
                       {s.studentName}
                     </Link>
                   </th>

@@ -3,7 +3,6 @@ import { buildKspDocx } from "@/lib/export/docx";
 import { getAccessiblePlan } from "@/lib/plans-repo";
 import { getCurrentUser } from "@/lib/auth";
 import { isMongoConfigured } from "@/lib/mongo";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -32,12 +31,10 @@ export async function GET(
     return NextResponse.json({ error: "План не найден" }, { status: 404 });
   }
 
-  // Бесплатный тариф (и анонимный просмотр публичного плана) — с пометкой.
-  const watermark = await resolveWatermark(user);
   // Без перехвата сбой сборки уходил пустым 500, и учитель не понимал, что делать.
   let buffer: Buffer;
   try {
-    buffer = await buildKspDocx(plan, { watermark });
+    buffer = await buildKspDocx(plan);
   } catch (err) {
     console.error("[export/docx] сборка не удалась", err);
     return NextResponse.json(

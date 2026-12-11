@@ -126,3 +126,26 @@ describe("template file round trip", () => {
     expect(res.records).toHaveLength(3);
   });
 });
+
+describe("dedupe by content for file imports", () => {
+  it("same rows in a different order give the same dedupe keys (no new records)", async () => {
+    const { dedupeKeyOf } = await import("./repo");
+    const [head, ...rows] = TEMPLATE_ROWS;
+    const first = parsePerformanceRows([head!, ...rows], base).records.map(dedupeKeyOf);
+    const resorted = parsePerformanceRows([head!, ...[...rows].reverse()], base).records.map(dedupeKeyOf);
+    expect(new Set(resorted)).toEqual(new Set(first));
+    expect(new Set([...first, ...resorted]).size).toBe(first.length);
+  });
+
+  it("journal refs stay part of the key (real ids)", async () => {
+    const { dedupeKeyOf } = await import("./repo");
+    const r = parsePerformanceRows(TEMPLATE_ROWS, { ...base, source: "manual" }).records[0]!;
+    expect(dedupeKeyOf({ ...r, sourceRef: "journal:a" })).not.toBe(dedupeKeyOf({ ...r, sourceRef: "journal:b" }));
+  });
+
+  it("normalizes class names", async () => {
+    const { normalizeClassName } = await import("./types");
+    for (const v of ["7А", "7-А", "7а", "7 «А»", "7A", " 7 a "]) expect(normalizeClassName(v)).toBe("7А");
+    expect(normalizeClassName("10 класс")).toBe("10 класс");
+  });
+});

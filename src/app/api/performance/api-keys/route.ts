@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiAuth } from "@/lib/api-auth";
 import { log } from "@/lib/logger";
-import { createApiKey, listApiKeys, MAX_KEYS_PER_OWNER, revokeApiKey } from "@/lib/performance/api-keys";
+import { createApiKey, listApiKeys, MAX_KEYS_PER_OWNER, revokeAllApiKeys, revokeApiKey } from "@/lib/performance/api-keys";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { logSecurityEvent } from "@/lib/security/emergency";
 
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
   }
 }
 
-const revokeSchema = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/i) });
+const revokeSchema = z.union([z.object({ id: z.string().regex(/^[a-f0-9]{24}$/i) }), z.object({ all: z.literal(true) })]);
 
 export async function DELETE(req: Request) {
   const auth = await authorize();
@@ -66,6 +66,18 @@ export async function DELETE(req: Request) {
   const parsed = revokeSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Неверный ключ" }, { status: 400 });
   try {
+    if ("all" in parsed.data) {
+      const revoked = await revokeAllApiKeys(auth.user!.id);
+      void logSecurityEvent({
+        eventType: "api_key_revoked",
+        severity: "warn",
+        actorId: auth.user!.id,
+        targetUserId: auth.user!.id,
+        endpoint: "/api/performance/api-keys",
+        meta: { all: true, count: revoked },
+      });
+      return NextResponse.json({ ok: true, revoked });
+    }
     const ok = await revokeApiKey(auth.user!.id, parsed.data.id);
     if (ok) {
       void logSecurityEvent({

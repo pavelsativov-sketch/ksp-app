@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { invalidateUserSessionCache } from "@/lib/auth";
 import {
-  inspectOs2faToken,
+  inspectOs2faForSession,
   inspectSessionToken,
   OS_2FA_COOKIE_NAME,
   SESSION_COOKIE_NAME,
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(body, { headers: { "Cache-Control": "private, no-store" } });
   }
 
-  const twoFa = await inspectOs2faToken(twoFaToken, session.subject);
+  const twoFa = await inspectOs2faForSession(twoFaToken, session);
   const effectiveRemainingSec = twoFa
     ? Math.min(session.remainingSec, twoFa.remainingSec)
     : session.remainingSec;

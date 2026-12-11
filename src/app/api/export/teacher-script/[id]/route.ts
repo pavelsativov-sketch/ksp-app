@@ -3,7 +3,6 @@ import { buildTeacherScriptDocx } from "@/lib/export/docx";
 import { getAccessiblePlan } from "@/lib/plans-repo";
 import { getCurrentUser } from "@/lib/auth";
 import { isMongoConfigured } from "@/lib/mongo";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -26,13 +25,12 @@ export async function GET(
   const plan = await getAccessiblePlan(id, user?.id ?? null);
   if (!plan) return NextResponse.json({ error: "План не найден" }, { status: 404 });
 
-  const watermark = await resolveWatermark(user);
 
   // Ошибка сборки ловится здесь: необработанное исключение превращалось в
   // пустой 500, и учитель не понимал, что делать.
   let buffer: Buffer;
   try {
-    buffer = await buildTeacherScriptDocx(plan, { watermark });
+    buffer = await buildTeacherScriptDocx(plan);
   } catch (err) {
     console.error("[export/teacher-script] сборка не удалась", err);
     return NextResponse.json(

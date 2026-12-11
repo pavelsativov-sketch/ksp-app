@@ -5,7 +5,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { TaskBuilder } from "@/components/ksp/task-builder";
 import type { InteractiveTask } from "@/lib/ksp/tasks";
 
-vi.mock("@/components/i18n/use-ui-locale", () => ({ useUiLocale: () => ({ locale: "ru", t: {} }) }));
+// Предпросмотр задания (TaskPlayer) читает настоящие подписи из словаря.
+vi.mock("@/components/i18n/use-ui-locale", async () => {
+  const { dictionaries } = await import("@/lib/i18n/dictionaries");
+  return { useUiLocale: () => ({ locale: "ru", t: dictionaries.ru }) };
+});
 
 afterEach(() => {
   cleanup();

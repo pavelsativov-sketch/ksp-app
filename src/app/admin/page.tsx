@@ -28,7 +28,6 @@ const VALID_ADMIN_TABS: readonly AdminTabId[] = [
   "overview",
   "inbox",
   "users",
-  "billing",
   "ai",
   "content",
   "audit",
@@ -40,9 +39,6 @@ function resolveInitialTab(params: AdminSearchParams): AdminTabId {
     return rawTab as AdminTabId;
   }
   if (typeof params.q === "string" && params.q.trim()) return "users";
-  if (typeof params.codePage === "string" || (typeof params.status === "string" && params.status !== "all")) {
-    return "billing";
-  }
   return "overview";
 }
 
@@ -64,16 +60,12 @@ export default async function AdminPage({
   try {
     data = await getAdminDashboard(params);
 
-    const codeUserIds = data.codes
-      .flatMap((c) => [c.createdBy, c.redeemedBy, c.revokedBy])
-      .filter((id): id is string => Boolean(id));
-
     const [q, h, ov, fb, ext] = await Promise.all([
       listModerationQueue().catch(() => []),
       listHiddenPlans().catch(() => []),
       getAdminOverview().catch(() => null),
       getFeedback("admin", { limit: 80 }).catch(() => ({ feedback: [], total: 0 })),
-      getAdminControlCenterExtras(codeUserIds).catch(
+      getAdminControlCenterExtras().catch(
         (): AdminControlCenterExtras => ({
           envStatuses: inspectEnvServices(),
           providerHealth: [],

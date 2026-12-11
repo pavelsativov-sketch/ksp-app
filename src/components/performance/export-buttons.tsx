@@ -4,15 +4,15 @@ import { FileSpreadsheet, FileText } from "lucide-react";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
 
 /** Выгрузка отчёта класса или ученика: Excel (.xlsx) и PDF (страница печати). Без класса кнопок нет. */
-export interface ExportButtonsProps { className?: string; subject?: string; studentKey?: string }
+export interface ExportButtonsProps { className?: string; subject?: string; /** Непрозрачный id ученика (student-ref.ts), не ФИО. */ studentRef?: string }
 
 const linkCls =
   "inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 text-sm font-medium hover:border-primary hover:text-primary";
 
-function exportHref(format: "xlsx" | "pdf", { className, subject, studentKey }: ExportButtonsProps): string {
+function exportHref(format: "xlsx" | "pdf", { className, subject, studentRef }: ExportButtonsProps): string {
   const q = new URLSearchParams({ format, class: className ?? "" });
   if (subject) q.set("subject", subject);
-  if (studentKey) q.set("student", studentKey);
+  if (studentRef) q.set("student", studentRef);
   return `/api/performance/export?${q.toString()}`;
 }
 

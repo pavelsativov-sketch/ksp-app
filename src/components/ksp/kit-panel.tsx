@@ -12,6 +12,7 @@ import { DERIVED_KINDS, slotRequest, slotStatus, type KitLessonContext, type Slo
 import { MATERIAL_SAVED_EVENT, fetchPlanMaterial } from "@/lib/materials/plan-material-client";
 import { HandoutPreview } from "./handout-preview";
 import { GroupWorkDialog } from "./group-work";
+import { KitPanelTools } from "./kit-panel-tools";
 import s from "./kit-panel.module.css";
 
 const STAGES_RU: Array<[StageKey, string]> = [["beginning", "Начало урока"], ["middle", "Середина урока"], ["end", "Конец урока"]];
@@ -65,11 +66,12 @@ function sourceSlot(slot: MaterialSlot, slots: MaterialSlot[]): MaterialSlot {
 }
 
 /**
- * Комплект урока на странице плана: материалы по этапам и их готовность. После
- * создания урока (?kit=start) сам запускает все материалы параллельно; маршруты
- * сохраняют результат в урок, поэтому со страницы можно уйти.
+ * Комплект урока на странице плана: материалы по этапам, их готовность и создание
+ * отдельных материалов. После создания урока (?kit=start) сам запускает все
+ * материалы параллельно; маршруты сохраняют результат в урок, поэтому со страницы
+ * можно уйти. Всё сохранённое в уроке видно на странице «Мои материалы» (/kits).
  */
-export function KitPanel({ kit: kitProp, ctx, footer }: { kit?: LessonKit; ctx: KitLessonContext; footer?: string }) {
+export function KitPanel({ kit: kitProp, ctx, footer, hasTasks }: { kit?: LessonKit; ctx: KitLessonContext; footer?: string; hasTasks?: boolean }) {
   const { planId } = ctx;
   const isKz = ctx.language === "kz";
   const STAGES = isKz ? STAGES_KZ : STAGES_RU;
@@ -217,15 +219,22 @@ export function KitPanel({ kit: kitProp, ctx, footer }: { kit?: LessonKit; ctx: 
         const sheet = await fetchPlanMaterial<{ handout: Handout; docxBase64?: string }>(planId, kind);
         if (sheet?.handout) setOpened({ type: "sheet", handout: sheet.handout, docxBase64: sheet.docxBase64, title: slot.title, variant: slot.kind === "oop_sheet" ? "oop" : "student" });
       }
+    } catch {
+      setNotice(isKz ? "Материалды ашу мүмкін болмады. Бетті жаңартыңыз." : "Не удалось открыть материал. Обновите страницу.");
     } finally {
       setOpening(null);
     }
   }
 
+  function regenerate(slot: MaterialSlot) {
+    const ok = window.confirm(isKz
+      ? `«${slot.title}» қайта жасалсын ба? Қазіргі нұсқа жаңасымен ауыстырылады.`
+      : `Создать «${slot.title}» заново? Текущая версия будет заменена новой.`);
+    if (ok) void start(slot);
+  }
+
   const ready = statuses.filter((status) => status === "ready").length;
   const missing = kit.slots.filter((slot, i) => (statuses[i] === "planned" || statuses[i] === "failed") && !DERIVED_KINDS[slot.kind]);
-  // Старый урок без комплекта и без материалов: панели нечего показать.
-  if (kit.slots.length === 0 && unattached.length === 0) return null;
 
   return (
     <section className={s.panel} aria-labelledby="kit-panel-title">
@@ -240,8 +249,11 @@ export function KitPanel({ kit: kitProp, ctx, footer }: { kit?: LessonKit; ctx: 
                   ? `Дайыны: ${ready} / ${kit.slots.length}. Материалдар сабақта сақталады.`
                   : `Готово ${ready} из ${kit.slots.length}. Материалы сохраняются в уроке, со страницы можно уйти.`
                 : isKz
-                  ? "Жасалған материалдарды сабақ кезеңдеріне қосыңыз: олар ҚМЖ-да көрінеді."
-                  : "Подключите созданные материалы к этапам урока: они появятся в КСП."}
+                  ? "Төменде материал жасаңыз да, оны сабақ кезеңіне қосыңыз: ол ҚМЖ-да көрінеді."
+                  : "Создайте материал ниже и подключите его к этапу урока: он появится в КСП."}{" "}
+            <Link href="/kits" className="font-semibold text-primary underline-offset-4 hover:underline">
+              {isKz ? "Менің материалдарым" : "Мои материалы"}
+            </Link>
           </p>
         </div>
         {loaded && missing.length > 1 && (
@@ -256,19 +268,19 @@ export function KitPanel({ kit: kitProp, ctx, footer }: { kit?: LessonKit; ctx: 
         <ul className={s.notices}>
           {assessment === "stale" && (
             <li className={s.notice}>
-              <span>Баллы рабочего листа не совпадают с колонкой «Оценивание» в КСП.</span>
+              <span>{isKz ? "Жұмыс парағының баллдары ҚМЖ-дағы «Бағалау» бағанымен сәйкес емес." : "Баллы рабочего листа не совпадают с колонкой «Оценивание» в КСП."}</span>
               <button type="button" className={s.action} disabled={busy === "assessment"} onClick={() => void changePlan("assessment", { action: "sync-assessment" })}>
-                {busy === "assessment" ? <Loader2 aria-hidden="true" className={s.spin} /> : "Перенести баллы"}
+                {busy === "assessment" ? <Loader2 aria-hidden="true" className={s.spin} /> : isKz ? "Баллдарды көшіру" : "Перенести баллы"}
               </button>
             </li>
           )}
           {unattached.map((m) => (
             <li key={m.kind} className={s.notice}>
-              <span>«{m.title}» создан, но не подключён к уроку. К какому этапу?</span>
+              <span>{isKz ? `«${m.title}» жасалды, бірақ сабаққа қосылмаған. Қай кезеңге?` : `«${m.title}» создан, но не подключён к уроку. К какому этапу?`}</span>
               <span className={s.stageButtons}>
                 {STAGES.map(([stage, label]) => (
                   <button key={stage} type="button" className={s.action} disabled={busy !== null} onClick={() => void changePlan(`attach:${m.kind}:${stage}`, { action: "attach", kind: m.kind, stage })}>
-                    {busy === `attach:${m.kind}:${stage}` ? <Loader2 aria-hidden="true" className={s.spin} /> : label.replace(" урока", "")}
+                    {busy === `attach:${m.kind}:${stage}` ? <Loader2 aria-hidden="true" className={s.spin} /> : label.replace(" урока", "").replace("Сабақтың ", "")}
                   </button>
                 ))}
               </span>
@@ -302,17 +314,24 @@ export function KitPanel({ kit: kitProp, ctx, footer }: { kit?: LessonKit; ctx: 
                           {status === "failed" ? error || STATUS_TEXT[isKz ? "kz" : "ru"].failed : STATUS_TEXT[isKz ? "kz" : "ru"][status]}
                         </small>
                       </span>
-                      {status === "ready" && slot.kind === "deck" && <Link className={s.action} href={`/plans/${planId}/presentation`}>{isKz ? "Ашу" : "Открыть"}</Link>}
-                      {status === "ready" && slot.kind !== "deck" && slot.kind !== "interactive" && (
-                        <button type="button" className={s.action} onClick={() => void open(slot)} disabled={opening === slot.id}>
-                          {opening === slot.id ? <Loader2 aria-hidden="true" className={s.spin} /> : isKz ? "Ашу" : "Открыть"}
-                        </button>
-                      )}
-                      {(status === "planned" || status === "failed") && !derived && (
-                        <button type="button" className={s.action} onClick={() => void start(slot)}>
-                          {status === "failed" ? <><RotateCcw aria-hidden="true" /> {isKz ? "Қайталау" : "Повторить"}</> : isKz ? "Жасау" : "Создать"}
-                        </button>
-                      )}
+                      <span className={s.slotActions}>
+                        {status === "ready" && slot.kind === "deck" && <Link className={s.action} href={`/plans/${planId}/presentation`}>{isKz ? "Ашу" : "Открыть"}</Link>}
+                        {status === "ready" && slot.kind !== "deck" && slot.kind !== "interactive" && (
+                          <button type="button" className={s.action} onClick={() => void open(slot)} disabled={opening === slot.id}>
+                            {opening === slot.id ? <Loader2 aria-hidden="true" className={s.spin} /> : isKz ? "Ашу" : "Открыть"}
+                          </button>
+                        )}
+                        {status === "ready" && !derived && (
+                          <button type="button" className={s.action} onClick={() => regenerate(slot)} aria-label={isKz ? `«${slot.title}» қайта жасау` : `Создать «${slot.title}» заново`} title={isKz ? "Қайта жасау" : "Создать заново"}>
+                            <RotateCcw aria-hidden="true" />
+                          </button>
+                        )}
+                        {(status === "planned" || status === "failed") && !derived && (
+                          <button type="button" className={s.action} onClick={() => void start(slot)}>
+                            {status === "failed" ? <><RotateCcw aria-hidden="true" /> {isKz ? "Қайталау" : "Повторить"}</> : isKz ? "Жасау" : "Создать"}
+                          </button>
+                        )}
+                      </span>
                     </li>
                   );
                 })}
@@ -321,6 +340,8 @@ export function KitPanel({ kit: kitProp, ctx, footer }: { kit?: LessonKit; ctx: 
           );
         })}
       </div>
+
+      <KitPanelTools ctx={ctx} footer={footer} hasTasks={hasTasks} />
 
       {opened?.type === "sheet" && (
         <HandoutPreview

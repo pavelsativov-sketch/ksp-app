@@ -6,21 +6,20 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { dictionaries, type Dict } from "@/lib/i18n/dictionaries";
 
 type FeedbackCategory = "bug" | "feature" | "general";
 
 interface FeedbackFormProps {
   userId?: string;
   onSuccess?: () => void;
+  t?: Dict["feedback"];
 }
 
-const categories: { value: FeedbackCategory; label: string }[] = [
-  { value: "bug", label: "Сообщить об ошибке" },
-  { value: "feature", label: "Предложить функцию" },
-  { value: "general", label: "Общий отзыв" },
-];
+const CATEGORY_VALUES: FeedbackCategory[] = ["bug", "feature", "general"];
 
-export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
+export function FeedbackForm({ onSuccess, t = dictionaries.ru.feedback }: FeedbackFormProps) {
+  const categories = CATEGORY_VALUES.map((value) => ({ value, label: t.categories[value] }));
   const [rating, setRating] = useState(0);
   const [hoveredRating, setHoveredRating] = useState(0);
   const [category, setCategory] = useState<FeedbackCategory>("general");
@@ -32,11 +31,11 @@ export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (rating === 0) {
-      setError("Пожалуйста, выберите оценку");
+      setError(t.errorRating);
       return;
     }
     if (comment.trim().length < 10) {
-      setError("Пожалуйста, напишите чуть подробнее (минимум 10 символов)");
+      setError(t.errorComment);
       return;
     }
 
@@ -52,13 +51,13 @@ export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Ошибка отправки");
+        throw new Error(data.error || t.sendError);
       }
 
       setSubmitted(true);
       onSuccess?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка отправки");
+      setError(err instanceof Error && err.message ? err.message : t.sendError);
     } finally {
       setSubmitting(false);
     }
@@ -72,9 +71,9 @@ export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h3 className="mt-4 text-lg font-semibold">Спасибо за отзыв!</h3>
+        <h3 className="mt-4 text-lg font-semibold">{t.successTitle}</h3>
         <p className="mt-2 text-sm text-muted-foreground">
-          Ваш отзыв помогает нам делать Mekty лучше.
+          {t.successText}
         </p>
       </div>
     );
@@ -84,8 +83,8 @@ export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Star Rating */}
       <div className="space-y-2">
-        <Label>Ваша оценка</Label>
-        <div className="flex gap-1" role="radiogroup" aria-label="Оценка">
+        <Label>{t.ratingLabel}</Label>
+        <div className="flex gap-1" role="radiogroup" aria-label={t.ratingLabel}>
           {[1, 2, 3, 4, 5].map((star) => (
             <button
               key={star}
@@ -94,7 +93,7 @@ export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
               onMouseEnter={() => setHoveredRating(star)}
               onMouseLeave={() => setHoveredRating(0)}
               className="rounded p-1 transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              aria-label={`${star} из 5`}
+              aria-label={`${star} / 5`}
               aria-pressed={rating === star}
             >
               <Star
@@ -112,7 +111,7 @@ export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
 
       {/* Category */}
       <div className="space-y-2">
-        <Label>Категория</Label>
+        <Label>{t.categoryLabel}</Label>
         <div className="flex flex-wrap gap-2">
           {categories.map((cat) => (
             <button
@@ -135,12 +134,12 @@ export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
 
       {/* Comment */}
       <div className="space-y-2">
-        <Label htmlFor="feedback-comment">Комментарий</Label>
+        <Label htmlFor="feedback-comment">{t.commentLabel}</Label>
         <Textarea
           id="feedback-comment"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          placeholder="Расскажите подробнее..."
+          placeholder={t.commentPlaceholder}
           rows={5}
           maxLength={5000}
           className="resize-none"
@@ -157,7 +156,7 @@ export function FeedbackForm({ onSuccess }: FeedbackFormProps) {
 
       {/* Submit */}
       <Button type="submit" disabled={submitting} className="w-full">
-        {submitting ? "Отправка..." : "Отправить отзыв"}
+        {submitting ? t.submitting : t.submit}
       </Button>
     </form>
   );

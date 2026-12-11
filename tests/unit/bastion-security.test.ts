@@ -138,7 +138,6 @@ import {
   sanitizeUntrustedDataText,
 } from "@/lib/ai/guard";
 import {
-  createOrRotateLink,
   createOrRotateLinkWithMeta,
   getLinkStatus,
   recordLinkOpen,
@@ -306,8 +305,8 @@ describe("Шаг 4 — Аварийные действия администра�
       { _id: new ObjectId(), owner_id: TEACHER_ID, key_hash: "h1", prefix: "mk_perf_1111" },
       { _id: new ObjectId(), owner_id: TEACHER_ID, key_hash: "h2", prefix: "mk_perf_2222" },
     );
-    await createOrRotateLink(TEACHER_ID, "7А", "ученик 1");
-    await createOrRotateLink(TEACHER_ID, "7Б", "ученик 2");
+    await createOrRotateLinkWithMeta(TEACHER_ID, "7А", "ученик 1");
+    await createOrRotateLinkWithMeta(TEACHER_ID, "7Б", "ученик 2");
 
     const revSessions = await forceRevokeUserSessions(ADMIN_ID, TEACHER_ID, "Компрометация пароля");
     expect(revSessions.sessionVersion).toBe(3);

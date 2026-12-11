@@ -3,9 +3,8 @@ import {
   ShadingType, Table, TableCell, TableRow, TextRun, WidthType,
 } from "docx";
 import type { Ktp } from "@/lib/ktp";
-import { buildFreeWatermarkFooter } from "@/lib/export/docx";
 
-export async function buildKtpDocx(ktp: Ktp, options: { watermark?: boolean } = {}): Promise<Buffer> {
+export async function buildKtpDocx(ktp: Ktp): Promise<Buffer> {
   const kz = ktp.language === "kz";
   const labels = kz
     ? ["№", "Тақырып", "Сағат", "Күні", "Оқу мақсаттары"]
@@ -23,7 +22,7 @@ export async function buildKtpDocx(ktp: Ktp, options: { watermark?: boolean } = 
       })),
     })),
   });
-  const footer = options.watermark ? buildFreeWatermarkFooter() : new Footer({
+  const footer = new Footer({
     children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [
       new TextRun({ children: [PageNumber.CURRENT], size: 18 }),
     ] })],

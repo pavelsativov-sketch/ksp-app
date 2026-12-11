@@ -3,8 +3,12 @@ import type { ToolCtx } from './index';
 
 type Ctx = Partial<ToolCtx>;
 
-/** За один вызов агент передаёт порцию журнала; длинный журнал — несколькими вызовами. */
-const MAX_ROWS_PER_CALL = 1500;
+/**
+ * За один вызов агент передаёт порцию журнала; длинный журнал — несколькими вызовами.
+ * Порция ~50 строк: длинный вызов модель обрезает посреди JSON, и строки терялись
+ * молча. Рецепт «Забрать оценки» тоже отправляет журнал такими порциями.
+ */
+export const MAX_ROWS_PER_CALL = 50;
 
 const cell = z.union([z.string().max(300), z.number()]).optional();
 const rowSchema = z.object({

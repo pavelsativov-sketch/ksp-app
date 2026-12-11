@@ -7,6 +7,7 @@ import { listRecords } from "@/lib/performance/repo";
 import { attentionList, classSummary, miniGroups, studentProfile, topicRanking, type AttentionReason } from "@/lib/performance/engine";
 import type { MasteryLevel, Thresholds } from "@/lib/performance/types";
 import { getThresholds } from "@/lib/performance/settings";
+import { resolveStudentRef } from "@/lib/performance/student-ref";
 import { ReportPrint } from "@/components/performance/report-print";
 
 export const dynamic = "force-dynamic";
@@ -93,7 +94,9 @@ export default async function PerformanceReportPage({ searchParams }: { searchPa
 
   const [records, th] = await Promise.all([listRecords(user.id, { className: q.class, subject: q.subject }), getThresholds(user.id)]);
   const generated = new Intl.DateTimeFormat(locale === "kk" ? "kk-KZ" : "ru-RU", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Almaty" }).format(new Date());
-  const profile = q.student ? studentProfile(records, q.student, th) : null;
+  // ?student= — непрозрачный id (student-ref.ts); старый формат (ключ-ФИО) ещё принимаем.
+  const studentKey = q.student ? (resolveStudentRef(user.id, records, q.student)?.studentKey ?? q.student) : null;
+  const profile = studentKey ? studentProfile(records, studentKey, th) : null;
   const empty = !records.length || (q.student && !profile);
 
   return (

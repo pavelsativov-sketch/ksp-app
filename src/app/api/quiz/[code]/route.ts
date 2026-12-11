@@ -54,7 +54,8 @@ interface RoomDoc {
   questionEndsAt?: Date | number;
   secretTask?: Record<string, unknown> | null;
   students?: Record<string, RoomStudent>;
-  answers?: Record<string, Record<string, true>>;
+  /** Ответы по вопросам: 1/0 — верно/неверно (для «Сохранить в аналитику»); true — старые комнаты. */
+  answers?: Record<string, Record<string, 0 | 1 | true>>;
   /** Восстановление хоста: план, фаза и все задачи по индексам. */
   planId?: string | null;
   phase?: "lobby" | "question" | "reveal" | "ended" | null;
@@ -389,7 +390,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
           [`answers.${index}.${studentId}`]: { $exists: false },
         },
         {
-          $set: { [`answers.${index}.${studentId}`]: true },
+          $set: { [`answers.${index}.${studentId}`]: evaluation.isCorrect ? 1 : 0 },
           $inc: {
             [`students.${studentId}.score`]: gained,
             [`students.${studentId}.answered`]: 1,

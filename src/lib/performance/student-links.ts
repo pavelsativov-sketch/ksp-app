@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { COL, getDb } from "@/lib/mongo";
+import { performanceSigningSecret } from "./student-ref";
 
 /**
  * Личная ссылка ученика на «Мою успеваемость» (/my/<token>).
@@ -92,11 +93,7 @@ export function verifyLinkPinHash(pin: string, salt: string | null | undefined, 
   return timingSafeEqual(actual, expected);
 }
 
-function pinSigningSecret(): string {
-  const configured = process.env.AUTH_SECRET;
-  if (configured && configured.length >= 32) return configured;
-  return "ksp-app-development-secret-only";
-}
+const pinSigningSecret = performanceSigningSecret;
 
 /** Подписанная кука подтверждённого PIN-кода, привязанная строго к конкретному tokenHash. */
 export function signPinPass(tokenHash: string, nowMs = Date.now()): string {
@@ -163,18 +160,6 @@ export async function createOrRotateLinkWithMeta(
   return { token, expiresAt: expiresAt.toISOString(), hasPin: Boolean(pinHash) };
 }
 
-/** Обратная совместимость: создаёт или перевыпускает ссылку и возвращает только токен. */
-export async function createOrRotateLink(
-  ownerId: string,
-  className: string,
-  studentKey: string,
-  optionsOrLegacyName?: CreateLinkOptions | string,
-): Promise<string> {
-  const opts = typeof optionsOrLegacyName === "string" || !optionsOrLegacyName ? undefined : optionsOrLegacyName;
-  const created = await createOrRotateLinkWithMeta(ownerId, className, studentKey, opts);
-  return created.token;
-}
-
 /** Статус ссылки для интерфейса учителя (без раскрытия токена). */
 export async function getLinkStatus(
   ownerId: string,
@@ -216,12 +201,6 @@ export async function resolveLinkWithMeta(token: string, nowMs = Date.now()): Pr
     hasPin: Boolean(doc.pin_hash),
     expiresAt: doc.expires_at instanceof Date ? doc.expires_at.toISOString() : null,
   };
-}
-
-export async function resolveLink(token: string, nowMs = Date.now()): Promise<ResolvedStudentLink | null> {
-  const meta = await resolveLinkWithMeta(token, nowMs);
-  if (!meta) return null;
-  return { ownerId: meta.ownerId, className: meta.className, studentKey: meta.studentKey };
 }
 
 /** Проверяет PIN-код для активной ссылки по токену. */

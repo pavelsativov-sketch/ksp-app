@@ -101,9 +101,8 @@ describe("buildInteractiveHtml", () => {
     expect(html).toContain('"n":4');
   });
 
-  it("ватермарка появляется только когда её просят", () => {
-    expect(buildInteractiveHtml(makePlan(), { watermark: false })).not.toContain('class="wm"');
-    expect(buildInteractiveHtml(makePlan(), { watermark: true })).toContain("Mekty · офлайн-версия");
+  it("не добавляет водяной знак", () => {
+    expect(buildInteractiveHtml(makePlan())).not.toContain('class="wm"');
   });
 
   // Главный риск офлайн-файла: payload вставляется в <script>, поэтому любые

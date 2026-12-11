@@ -6,12 +6,12 @@ import {
 } from "@/lib/rag/ingest";
 import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
-import { getPlanForUser } from "@/lib/billing/quota";
 
 export const runtime = "nodejs";
 export const maxDuration = 300; // до 5 минут на индексацию
 
 const MAX_BYTES = 50 * 1024 * 1024; // 50 МБ
+const MAX_TEXTBOOKS_PER_USER = 10;
 
 export async function POST(request: Request) {
   if (!isMongoConfigured()) {
@@ -27,20 +27,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Превышен лимит загрузок. Попробуйте позже." }, { status: 429 });
   }
 
-  // Квота учебников по тарифу. Раньше limits.textbooks был объявлен, но не
-  // проверялся нигде: Free-аккаунт мог залить неограниченное число PDF
-  // (50 МБ каждый) и нагенерировать чанки с эмбеддингами за чужой счёт.
+  // Лимит хранения учебников: без него один аккаунт мог залить неограниченное
+  // число PDF (50 МБ каждый) и нагенерировать чанки с эмбеддингами.
+  const quota = MAX_TEXTBOOKS_PER_USER;
   let db;
   try {
     db = await getDb();
-    const usage = await getPlanForUser(user.id);
-    const quota = usage.limits.textbooks;
-    if (quota <= 0) {
-      return NextResponse.json(
-        { error: "Загрузка учебников временно недоступна." },
-        { status: 403 },
-      );
-    }
     const current = await db.collection(COL.textbooks).countDocuments({ owner_id: user.id });
     if (current >= quota) {
       return NextResponse.json(
@@ -49,7 +41,7 @@ export async function POST(request: Request) {
       );
     }
   } catch (e) {
-    // Fail-closed: при недоступности биллинга не пропускаем загрузку.
+    // Fail-closed: без подсчёта не пропускаем загрузку.
     console.error("Textbook quota check failed", e);
     return NextResponse.json({ error: "Не удалось проверить лимит учебников. Попробуйте позже." }, { status: 503 });
   }

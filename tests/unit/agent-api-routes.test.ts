@@ -8,12 +8,11 @@ const mock = vi.hoisted(() => ({
   runtime: vi.fn(),
   reserve: vi.fn(),
   finalize: vi.fn(),
-  plan: vi.fn(),
 }));
 
 vi.mock("@/lib/api-auth", () => ({ requireApiAuth: mock.apiAuth }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimitAsync: mock.rate, clientIp: () => "203.0.113.7" }));
-vi.mock("@/lib/billing/quota", () => ({ reserveQuotaOrResponse: mock.reserve, getPlanForUser: mock.plan }));
+vi.mock("@/lib/billing/quota", () => ({ reserveQuotaOrResponse: mock.reserve }));
 vi.mock("@/lib/agents/orchestrator", () => ({
   startAgentTask: mock.startAgentTask,
   listAgentTasks: mock.listAgentTasks,
@@ -24,7 +23,6 @@ vi.mock("@/lib/workspace/runtime", () => ({
 }));
 
 import { POST as taskPOST, GET as taskGET } from "@/app/api/agents/task/route";
-import { POST as terminalPOST, GET as terminalGET } from "@/app/api/agents/terminal/route";
 import { PATCH as sandboxPATCH } from "@/app/api/agents/sandbox/route";
 
 const userId = "a".repeat(24);
@@ -34,16 +32,11 @@ beforeEach(() => {
   mock.apiAuth.mockResolvedValue({ user: { id: userId, email: "t@example.invalid" } });
   mock.rate.mockResolvedValue({ ok: true, remaining: 9, resetAt: Date.now() + 3600_000 });
   mock.reserve.mockResolvedValue({ ok: true, reservation: { remaining: 5, finalize: mock.finalize } });
-  mock.plan.mockResolvedValue({ plan: "free" });
 });
 
 const taskPost = (prompt: string) => taskPOST(new Request("http://x/api/agents/task", {
   method: "POST",
   body: JSON.stringify({ prompt }),
-}));
-const terminalPost = (command: string) => terminalPOST(new Request("http://x/api/agents/terminal", {
-  method: "POST",
-  body: JSON.stringify({ command }),
 }));
 /** Отказ только для ключа лимита с данным префиксом. */
 const denyKey = (prefix: string) => mock.rate.mockImplementation(async (key: string) => ({
@@ -81,39 +74,6 @@ describe("H1: задачи агента расходуют квоту assist", (
     expect((await res.json()).error).toMatch(/Дневной лимит/);
     expect(mock.reserve).not.toHaveBeenCalled();
     expect(mock.rate).toHaveBeenCalledWith(`agent:new:day:${userId}`, 50, 86_400_000);
-  });
-});
-
-describe("H2: дневной лимит команд терминала", () => {
-  it("базовый дневной лимит: 200 команд в сутки, затем понятный отказ без упоминания тарифов", async () => {
-    denyKey("agent:terminal:day:");
-    const res = await terminalPost("ls");
-    expect(res.status).toBe(429);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toMatch(/Дневной лимит команд терминала \(200\)/);
-    expect(body.error).not.toMatch(/Pro|тариф/i);
-    expect(mock.rate).toHaveBeenCalledWith(`agent:terminal:day:${userId}`, 200, 86_400_000);
-    expect(mock.runtime).not.toHaveBeenCalled();
-  });
-
-  it("Pro: 2000 команд в сутки", async () => {
-    mock.plan.mockResolvedValue({ plan: "pro" });
-    mock.runtime.mockResolvedValue({ runCommand: vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" })) });
-    const res = await terminalPost("ls");
-    expect(res.status).toBe(200);
-    expect(mock.rate).toHaveBeenCalledWith(`agent:terminal:day:${userId}`, 2000, 86_400_000);
-  });
-
-  it("лимит новых сред с IP: 429 с понятным текстом", async () => {
-    mock.runtime.mockImplementation(async (_id: string, opts: { beforeCreate: () => Promise<void> }) => {
-      await opts.beforeCreate();
-      return { runCommand: vi.fn() };
-    });
-    denyKey("agent:sandbox:create:ip:");
-    const res = await terminalPost("ls");
-    expect(res.status).toBe(429);
-    expect((await res.json()).error).toMatch(/новых Linux-сред/);
-    expect(mock.rate).toHaveBeenCalledWith("agent:sandbox:create:ip:203.0.113.7", 10, 3_600_000);
   });
 });
 
@@ -173,55 +133,6 @@ describe("GET /api/agents/task", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.tasks).toHaveLength(1);
-  });
-});
-
-describe("POST /api/agents/terminal", () => {
-  it("400 на пустую команду", async () => {
-    const res = await terminalPOST(new Request("http://x/api/agents/terminal", {
-      method: "POST",
-      body: JSON.stringify({ command: "  " }),
-    }));
-    expect(res.status).toBe(400);
-  });
-
-  it("выполняет команду через runtime и возвращает результат", async () => {
-    const runCommand = vi.fn(async () => ({ exitCode: 0, stdout: "hello", stderr: "" }));
-    mock.runtime.mockResolvedValue({ runCommand });
-    const res = await terminalPOST(new Request("http://x/api/agents/terminal", {
-      method: "POST",
-      body: JSON.stringify({ command: "echo hello" }),
-    }));
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.success).toBe(true);
-    // Команда оборачивается записью PID для кнопки «Стоп».
-    expect(runCommand).toHaveBeenCalledOnce();
-    const calls = runCommand.mock.calls as unknown as Array<[command: string, timeoutMs?: number]>;
-    expect(String(calls[0]?.[0] ?? "")).toContain("mekty-term.pid");
-  });
-
-  it("503 без песочницы", async () => {
-    mock.runtime.mockRejectedValue(new Error("Linux-среда не установлена"));
-    delete process.env.VERCEL;
-    delete process.env.WORKSPACE_RUNTIME;
-    const res = await terminalPOST(new Request("http://x/api/agents/terminal", {
-      method: "POST",
-      body: JSON.stringify({ command: "ls" }),
-    }));
-    expect(res.status).toBe(503);
-  });
-});
-
-describe("GET /api/agents/terminal", () => {
-  it("отдаёт статус песочницы", async () => {
-    mock.runtime.mockResolvedValue({
-      getSandboxStatus: vi.fn(async () => ({ available: false, status: "local-workspace" })),
-    });
-    const res = await terminalGET();
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.available).toBe(false);
   });
 });
 

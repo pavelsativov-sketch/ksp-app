@@ -1,14 +1,11 @@
 import { NextResponse } from "next/server";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
-import { getPlanForUser } from "@/lib/billing/quota";
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 
 /** Новых задач агента (включая «Использование компьютера») в сутки на пользователя. */
 export const AGENT_TASKS_PER_DAY = 50;
-/** Команд терминала Linux-среды в сутки по тарифу. */
-export const TERMINAL_COMMANDS_PER_DAY = { free: 200, pro: 2000 } as const;
 /** Новых Linux-сред в час с одного IP: защита от фермы бесплатных аккаунтов. */
 export const SANDBOX_CREATES_PER_HOUR_PER_IP = 10;
 
@@ -19,19 +16,6 @@ export async function checkAgentDailyCap(userId: string): Promise<NextResponse |
   return rl.ok
     ? null
     : tooMany(`Дневной лимит запусков агента (${AGENT_TASKS_PER_DAY}) исчерпан. Попробуйте завтра.`);
-}
-
-export async function checkTerminalDailyCap(userId: string): Promise<NextResponse | null> {
-  let plan: "free" | "pro" = "free";
-  try {
-    plan = (await getPlanForUser(userId)).plan;
-  } catch {
-    // Тариф не прочитался — считаем по бесплатному (строже, а не слабее).
-  }
-  const limit = TERMINAL_COMMANDS_PER_DAY[plan];
-  const rl = await checkRateLimitAsync(`agent:terminal:day:${userId}`, limit, DAY_MS);
-  if (rl.ok) return null;
-  return tooMany(`Дневной лимит команд терминала (${limit}) исчерпан. Попробуйте завтра.`);
 }
 
 export class SandboxCreateLimitError extends Error {

@@ -19,7 +19,7 @@ describe("Security hardening", () => {
   });
 
   it("blocks Sec-Fetch-Site: cross-site API mutations even without Origin", async () => {
-    const req = new NextRequest("https://ksp-app-pi.vercel.app/api/billing/redeem", {
+    const req = new NextRequest("https://ksp-app-pi.vercel.app/api/feedback", {
       method: "POST",
       headers: { "sec-fetch-site": "cross-site" },
     });

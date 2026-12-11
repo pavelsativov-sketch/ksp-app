@@ -1,0 +1,14 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`buildOfflineWorkHtml > output stays byte-identical for a fixture 1`] = `
+{
+  "kk": [
+    62686,
+    "8390e32bdff17e93251506f1b5b62b5dd2468df959b388f40417859834a3c30d",
+  ],
+  "ru": [
+    62710,
+    "ac864f85a7bda535be1c17820c221367be7ed360f2c7c10fbb62667fa90cc706",
+  ],
+}
+`;

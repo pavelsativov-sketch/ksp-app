@@ -5,6 +5,7 @@ import { resolveApiKey } from "@/lib/performance/api-keys";
 import { parseTemplateObjects } from "@/lib/performance/import";
 import { ingestRecords, publicRecord, schoolIdFor } from "@/lib/performance/ingest";
 import { listRecords } from "@/lib/performance/repo";
+import { logImport, newImportId } from "@/lib/performance/imports";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 import { isEmergencyDisabled, logSecurityEvent } from "@/lib/security/emergency";
 
@@ -81,8 +82,18 @@ export async function POST(req: Request) {
       className: parsed.data.className,
       subject: parsed.data.subject,
     });
-    const saved = records.length ? await ingestRecords(auth.ownerId, records) : { saved: 0, updated: 0 };
+    const importId = newImportId();
+    const saved = records.length ? await ingestRecords(auth.ownerId, records, importId) : { saved: 0, updated: 0 };
     if (records.length) {
+      // У API нет галочки согласия: в журнале загрузок consent = null.
+      await logImport(auth.ownerId, {
+        id: importId,
+        source: "api",
+        rows: parsed.data.records.length,
+        records: records.length,
+        errors: errors.length,
+        consent: false,
+      });
       void logSecurityEvent({
         eventType: "performance_import",
         severity: "info",

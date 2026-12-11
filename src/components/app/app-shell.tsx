@@ -19,9 +19,9 @@ import {
   X,
 } from "lucide-react";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
-import { ThreeStage } from "@/components/three/three-stage";
+import { RobotStill } from "@/components/three/robot-still";
 import { Section3DGuide } from "@/components/onboarding/section-3d-guide";
-import { resolveSectionGuide } from "@/lib/onboarding/section-guides";
+import { resolveSectionGuideId } from "@/lib/onboarding/section-guide-routes";
 import type { SchoolRole } from "@/lib/school/role-matrix";
 import type { PlatformRole } from "@/lib/admin/roles";
 import { buildSidebarModel, type SidebarItem } from "./sidebar-config";
@@ -72,7 +72,7 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [guideReplayNonce, setGuideReplayNonce] = useState(0);
-  const hasSectionGuide = Boolean(resolveSectionGuide(path));
+  const hasSectionGuide = Boolean(resolveSectionGuideId(path));
 
   useEffect(() => {
     const id = window.requestAnimationFrame(() => {
@@ -318,7 +318,7 @@ export function AppShell({
           {/* Компактный маскот только на развёрнутом меню вне школы и не для учеников */}
           {!collapsed && !inSchool && !isStudentOnly && (
             <Link href="/school" prefetch={false} className={s.mascot} onClick={() => setOpen(false)}>
-              <ThreeStage scene="robot" className={s.mascotModel} />
+              <RobotStill className={s.mascotModel} />
               <span className={s.mascotTitle}>{c.mascotTitle}</span>
               <span className={s.mascotText}>{c.mascotText}</span>
             </Link>
@@ -388,7 +388,7 @@ function BannerRobot({ path }: { path: string }) {
     };
   }, [path]);
   if (!host?.isConnected) return null;
-  return createPortal(<span className={s.bannerRobot} aria-hidden="true"><ThreeStage scene="robot" className={s.bannerFill} /></span>, host);
+  return createPortal(<span className={s.bannerRobot} aria-hidden="true"><RobotStill className={s.bannerFill} /></span>, host);
 }
 
 const WARMUP_KEY = "mekty:browser-warmup";

@@ -13,6 +13,7 @@ import {
   verifyPinPass,
 } from "@/lib/performance/student-links";
 import { adviceFor, buildStudentView } from "@/lib/performance/student-view";
+import { getThresholds } from "@/lib/performance/settings";
 import type { TrendPoint } from "@/lib/performance/engine";
 import type { MasteryLevel } from "@/lib/performance/types";
 import { isEmergencyDisabled } from "@/lib/security/emergency";
@@ -148,7 +149,8 @@ export default async function MyPerformancePage({
     }
   }
 
-  const view = buildStudentView(await listRecords(link.ownerId, { className: link.className }), link.className, link.studentKey);
+  const [linkRecords, th] = await Promise.all([listRecords(link.ownerId, { className: link.className }), getThresholds(link.ownerId)]);
+  const view = buildStudentView(linkRecords, link.className, link.studentKey, th);
   if (!view) notFound();
 
   // Фиксируем открытие ссылки (только дата и счётчик, без сохранения IP).

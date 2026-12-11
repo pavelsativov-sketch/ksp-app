@@ -2,6 +2,7 @@ import "server-only";
 import { ObjectId } from "mongodb";
 import { getDb, COL } from "@/lib/mongo";
 import type { AssignmentDoc, AttemptDoc } from "@/lib/assignments";
+import { studentKeyOf } from "@/lib/performance/types";
 
 /**
  * Журнал успеваемости: агрегация результатов учеников по всем выдачам учителя.
@@ -100,19 +101,20 @@ export async function getTeacherGradebook(ownerId: string): Promise<GradebookDat
     });
   }
 
-  // Группируем по ученикам
+  // Группируем по ученикам: класс (параллель) + единый ключ ФИО — «Иванов  Иван» и «иванов иван» один ученик.
   const studentMap = new Map<string, GradebookRow[]>();
   for (const row of rows) {
-    const existing = studentMap.get(row.studentName) ?? [];
+    const key = `${row.grade ?? ""}\u0001${studentKeyOf(row.studentName)}`;
+    const existing = studentMap.get(key) ?? [];
     existing.push(row);
-    studentMap.set(row.studentName, existing);
+    studentMap.set(key, existing);
   }
 
   const students: StudentSummary[] = [];
-  for (const [studentName, studentRows] of studentMap) {
+  for (const studentRows of studentMap.values()) {
     const scores = studentRows.map((r) => r.percentage);
     students.push({
-      studentName,
+      studentName: studentRows[0]!.studentName,
       assignments: studentRows,
       average: Math.round(scores.reduce((a, b) => a + b, 0) / scores.length),
       best: Math.max(...scores),

@@ -35,43 +35,51 @@ export function SessionExpiryWatcher() {
     window.location.assign(`/login?reason=session_expired&next=${encodeURIComponent(next)}`);
   }, []);
 
-  const syncStatus = useCallback(async () => {
-    if (ignored || redirectingRef.current) return;
+  /** Статус сессии с сервера; null — если ушли на вход/2FA или запрос не удался. */
+  const loadStatus = useCallback(async (): Promise<SessionStatusPayload | null> => {
+    if (ignored || redirectingRef.current) return null;
     try {
       const res = await fetch("/api/auth/session-status", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const data = (await res.json()) as SessionStatusPayload;
       if (!data.authenticated || data.expired) {
         await forceReauth();
-        return;
+        return null;
       }
       if (data.twoFaRequired) {
         const next = `${window.location.pathname}${window.location.search}`;
         window.location.assign(`/auth/2fa?next=${encodeURIComponent(next)}`);
-        return;
+        return null;
       }
-      setRemainingSec(data.remainingSec);
-      setShouldWarn(data.shouldWarn);
+      return data;
     } catch {
       /* ignore transient fetch failure */
+      return null;
     }
   }, [ignored, forceReauth]);
 
   useEffect(() => {
     if (ignored) return;
-    void syncStatus();
-    const pollId = window.setInterval(() => {
-      void syncStatus();
-    }, POLL_INTERVAL_MS);
+    let alive = true;
+    const syncStatus = () => {
+      void loadStatus().then((data) => {
+        if (!alive || !data) return;
+        setRemainingSec(data.remainingSec);
+        setShouldWarn(data.shouldWarn);
+      });
+    };
+    syncStatus();
+    const pollId = window.setInterval(syncStatus, POLL_INTERVAL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") void syncStatus();
+      if (document.visibilityState === "visible") syncStatus();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      alive = false;
       window.clearInterval(pollId);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [ignored, syncStatus]);
+  }, [ignored, loadStatus]);
 
   // Секундный обратный отсчёт, когда до истечения сессии осталось <= 10 минут
   useEffect(() => {
@@ -114,8 +122,8 @@ export function SessionExpiryWatcher() {
           </p>
           <p className="text-xs leading-relaxed opacity-90">
             {isKk
-              ? "Жеке деректерді қорғау үшін 2,5 сағаттан кейін қайта кіріп, QR-аутентификатормен растау қажет."
-              : "Для защиты личных данных через 2,5 часа требуется повторный вход и подтверждение через QR-аутентификатор."}
+              ? "Жеке деректерді қорғау үшін 2,5 сағат белсенділік болмаса немесе кіргеннен кейін 12 сағат өткенде қайта кіру қажет. Кез келген бетті ашсаңыз, сессия ұзартылады."
+              : "Для защиты личных данных сессия завершается после 2,5 часа без активности или через 12 часов после входа. Откройте любую страницу кабинета — сессия продлится."}
           </p>
           <button
             type="button"

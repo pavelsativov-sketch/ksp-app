@@ -87,7 +87,6 @@ export function usePlanAi({ historyKey = "default" }: { historyKey?: string } = 
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [ragNote, setRagNote] = useState<string | null>(null);
-  const [quotaRemaining, setQuotaRemaining] = useState<number | null | undefined>(undefined);
   const [progress, setProgress] = useState<AiProgress | null>(null);
   const storageKey = `ksp-ai-run-history:${historyKey}`;
   const [runHistory, setRunHistory] = useState<AiRunContext[]>(() => {
@@ -319,9 +318,6 @@ export function usePlanAi({ historyKey = "default" }: { historyKey?: string } = 
       } else if (rag.warnings.length > 0) {
         setRagNote(rag.warnings.join(" "));
       }
-      if (data.quota !== undefined) {
-        setQuotaRemaining(data.quota.remaining);
-      }
       setProgress({ percent: 100, label: "План готов" });
       return data.content;
     } catch (e) {
@@ -369,7 +365,6 @@ export function usePlanAi({ historyKey = "default" }: { historyKey?: string } = 
     runHistory,
     replayRun,
     canReplayExactly,
-    quotaRemaining,
     progress,
     setAiError,
     setRagNote,

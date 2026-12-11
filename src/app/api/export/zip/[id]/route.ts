@@ -15,7 +15,6 @@ import { listFullPlanMaterials } from "@/lib/materials/plan-materials";
 import { getAccessiblePlan, getSubjectById } from "@/lib/plans-repo";
 import { getCurrentUser } from "@/lib/auth";
 import { isMongoConfigured } from "@/lib/mongo";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -46,13 +45,12 @@ export async function GET(
   }
 
   const zip = new JSZip();
-  const watermark = await resolveWatermark(user);
 
   // Без перехвата сбой сборки уходил пустым 500, и учитель не понимал, что делать.
   let zipBuffer: Buffer;
   try {
     // 1. Основной КСП (обязательный файл архива)
-    const docxBuffer = await docxExport.buildKspDocx(plan, { watermark });
+    const docxBuffer = await docxExport.buildKspDocx(plan);
     zip.file("plan.docx", new Uint8Array(docxBuffer));
 
     const extraReadmeLines: string[] = [];
@@ -60,7 +58,7 @@ export async function GET(
     // 2. Сценарий речи учителя (слова педагога по этапам)
     if (typeof docxExport.buildTeacherScriptDocx === "function" && plan.content?.stages) {
       try {
-        const scriptBuf = await docxExport.buildTeacherScriptDocx(plan, { watermark });
+        const scriptBuf = await docxExport.buildTeacherScriptDocx(plan);
         zip.file("teacher-script.docx", new Uint8Array(scriptBuf));
         extraReadmeLines.push("- teacher-script.docx    — подробный сценарий речи педагога по этапам");
       } catch (err) {
@@ -90,7 +88,6 @@ export async function GET(
                 theme: payload.theme ?? "network",
                 slides: payload.slides,
               },
-              { watermark },
             );
             zip.file("presentation.pptx", new Uint8Array(pptxBuf));
             extraReadmeLines.push("- presentation.pptx      — презентация конструктора слайдов урока");
@@ -101,7 +98,6 @@ export async function GET(
                 theme: payload.theme ?? "network",
                 slides: payload.slides,
                 language: plan.language === "kz" ? "kk" : "ru",
-                watermark,
               }),
             );
             extraReadmeLines.push("- presentation.html      — офлайн-презентация для любого браузера (без PowerPoint)");
@@ -113,7 +109,7 @@ export async function GET(
         if (mat.kind === "group_cards" || mat.kind === "pair_cards") {
           const work = mat.payload as GroupWork | null;
           if (work?.cards && Array.isArray(work.cards) && work.cards.length > 0) {
-            const cardsBuf = await buildGroupWorkDocx(work, { watermark });
+            const cardsBuf = await buildGroupWorkDocx(work);
             const fname = mat.kind === "pair_cards" ? "pair-cards.docx" : "group-cards.docx";
             zip.file(fname, new Uint8Array(cardsBuf));
             extraReadmeLines.push(
@@ -126,7 +122,7 @@ export async function GET(
         if (mat.kind === "worksheet" || mat.kind === "flashcards" || mat.kind === "crossword") {
           const sheet = mat.payload as { handout?: Handout; docxBase64?: string } | null;
           if (sheet?.handout) {
-            const buf = await buildHandoutDocx(sheet.handout, { watermark });
+            const buf = await buildHandoutDocx(sheet.handout);
             const fname = `${mat.kind}.docx`;
             zip.file(fname, new Uint8Array(buf));
             const label =
@@ -139,7 +135,6 @@ export async function GET(
 
             if (mat.kind === "worksheet" && sheet.handout.kind === "worksheet") {
               const oopBuf = await buildHandoutDocx(toOopSheet(sheet.handout), {
-                watermark,
                 includeAnswers: false,
               });
               zip.file("worksheet-oop.docx", new Uint8Array(oopBuf));
@@ -158,7 +153,7 @@ export async function GET(
     // 4. Автоматическая презентация по КСП, если конструктор слайдов ещё не запускался
     if (!deckSaved && plan.content?.stages) {
       try {
-        const autoPptx = await buildKspPptx(plan, { watermark });
+        const autoPptx = await buildKspPptx(plan);
         zip.file("presentation.pptx", new Uint8Array(autoPptx));
         extraReadmeLines.push("- presentation.pptx      — презентация по этапам КСП (PowerPoint)");
       } catch (err) {
@@ -168,7 +163,7 @@ export async function GET(
 
     // 5. interactive.html (self-contained, works via file://, saves results by ФИО to .json)
     const subjDoc = plan.subject_id ? await getSubjectById(plan.subject_id).catch(() => null) : null;
-    zip.file("interactive.html", buildInteractiveHtml(plan, { watermark, subject: subjDoc?.name_ru || undefined }));
+    zip.file("interactive.html", buildInteractiveHtml(plan, { subject: subjDoc?.name_ru || undefined }));
 
     // 6. README.txt
     zip.file("README.txt", buildReadme(plan, extraReadmeLines));

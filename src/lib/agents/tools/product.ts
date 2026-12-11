@@ -211,11 +211,6 @@ export const productTools = {
       return { success: false, error: `Некорректные параметры КТП: ${parsed.error.issues.map((i) => i.message).join(', ')}. Сначала вызови listPlans или createKsp, чтобы получить planId.` };
     }
     try {
-      const { getPlanForUser } = await import('@/lib/billing/quota');
-      const usage = await getPlanForUser(ctx.userId);
-      if (usage.limits.ktp !== true) {
-        return { success: false, error: 'Календарно-тематический план временно недоступен. Сообщи об этом пользователю.' };
-      }
       const { ktpRequestSchema, buildKtp } = await import('@/lib/ktp');
       const request = ktpRequestSchema.safeParse(parsed.data);
       if (!request.success) return { success: false, error: 'Некорректные темы или дата КТП (дата в формате ГГГГ-ММ-ДД)' };
@@ -391,6 +386,18 @@ export const productTools = {
     const plan = await getPlanById(targetId);
     if (!plan || plan.owner_id !== ctx.userId) {
       return { success: false, error: 'План не найден среди ваших планов' };
+    }
+
+    // Код ДЗ сразу уходит ученикам: выдачу подтверждает учитель, как прочие рискованные действия.
+    const { confirmWithTeacher } = await import('./confirm');
+    const confirmed = await confirmWithTeacher(
+      { ...ctx, userId: ctx.userId },
+      `выдать классу онлайн-ДЗ «${parsed.data.title || plan.title}» на ${parsed.data.daysValid} дн. (ученики получат код)`,
+    );
+    if (!confirmed) {
+      return ctx.signal?.aborted
+        ? { success: false, error: 'Задача остановлена пользователем' }
+        : { success: false, denied: true, error: 'Учитель не подтвердил выдачу ДЗ. Не повторяй её без новой просьбы.' };
     }
 
     try {

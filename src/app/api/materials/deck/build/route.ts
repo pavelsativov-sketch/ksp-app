@@ -4,7 +4,6 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { getPlanById, getSubjectById } from "@/lib/plans-repo";
 import { handoutQuota } from "@/lib/ai/quota-bridge";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { buildDeckPptx, type SlideImages } from "@/lib/export/deck-pptx";
 import { illustrate } from "@/lib/handouts/images";
 import { DECK_THEMES, deckSlidesSchema, type DeckSlide } from "@/lib/materials/deck-types";
@@ -74,7 +73,7 @@ export async function POST(request: Request) {
     const totalCreated = prebuiltIds.size + result.created;
     const buffer = await buildDeckPptx(
       { title: plan.content.topic || plan.title, theme: parsed.data.theme, slides: parsed.data.slides },
-      { images, watermark: await resolveWatermark(auth.user) },
+      { images },
     );
     return new NextResponse(new Uint8Array(buffer), {
       headers: {

@@ -6,7 +6,7 @@ import { reserveQuotaOrResponse } from "@/lib/billing/quota";
 import { generateTasks } from "@/lib/ai/tasks";
 import { analyzeOutputSafety, guardAiRequest, guardErrorResponse, sanitizeUntrustedDataText } from "@/lib/ai/guard";
 import { createDirectAssignment } from "@/lib/assignments";
-import { practiceTitle } from "@/lib/performance/from-assignments";
+import { practiceTitle, tagPracticeAssignment } from "@/lib/performance/from-assignments";
 import { interactiveTaskSchema } from "@/lib/validation/ksp";
 import type { InteractiveTask } from "@/lib/ksp/tasks";
 import { isEmergencyDisabled, logSecurityEvent } from "@/lib/security/emergency";
@@ -115,6 +115,8 @@ export async function POST(request: Request) {
         grade,
         tasks: reviewedTasks,
       });
+      // Класс и тема — в явных полях выдачи: результат попадёт в аналитику, даже если учитель переименовал выдачу.
+      await tagPracticeAssignment(auth.user.id, created.id, { className, topic });
       void logSecurityEvent({
         eventType: "practice_assigned",
         severity: "info",

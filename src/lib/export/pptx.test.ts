@@ -4,7 +4,6 @@ import { emptyKsp, type LessonPlanRow } from "@/lib/types/ksp";
 import { deckSlideSchema } from "@/lib/materials/deck-types";
 import { buildKspPptx } from "./pptx";
 import { buildDeckPptx } from "./deck-pptx";
-import { WATERMARK_TEXT } from "./pptx-footer";
 
 async function readDeck(buffer: Buffer) {
   const zip = await JSZip.loadAsync(buffer);
@@ -35,14 +34,14 @@ function plan(language: "ru" | "kz"): LessonPlanRow {
 }
 
 describe("buildKspPptx", () => {
-  it("builds title, objectives, stage and thanks slides with numbering and watermark", async () => {
-    const { slides } = await readDeck(await buildKspPptx(plan("ru"), { watermark: true }));
+  it("builds title, objectives, stage and thanks slides with numbering and no tariff mark", async () => {
+    const { slides } = await readDeck(await buildKspPptx(plan("ru")));
     expect(slides).toHaveLength(4);
     expect(slides[0]).toContain("Фотосинтез");
     expect(slides[1]).toContain("Объяснять роль хлорофилла");
     expect(slides[2]).toContain("Зачем листу свет?");
     expect(slides[3]).toContain("Спасибо за урок!");
-    expect(slides.every((s) => s.includes(WATERMARK_TEXT.ru))).toBe(true);
+    expect(slides.some((s) => /тариф/i.test(s))).toBe(false);
     expect(slides[3]).toContain("4 / 4");
   });
 
@@ -51,29 +50,24 @@ describe("buildKspPptx", () => {
     expect(ru.notes).toContain("Оцениваем: называет продукты");
     expect(ru.notes).toContain("Нужно: учебник");
 
-    const kz = await readDeck(await buildKspPptx(plan("kz"), { watermark: true }));
+    const kz = await readDeck(await buildKspPptx(plan("kz")));
     expect(kz.notes).toContain("Бағалаймыз: называет продукты");
     expect(kz.notes).toContain("Қажет: учебник");
     expect(kz.notes).not.toContain("Оцениваем");
-    expect(kz.slides[0]).toContain(WATERMARK_TEXT.kz);
   });
 });
 
 describe("buildDeckPptx", () => {
-  it("keeps one slide per deck slide with numbering, notes and watermark", async () => {
+  it("keeps one slide per deck slide with numbering and notes", async () => {
     const slides = [
       deckSlideSchema.parse({ id: "a", kind: "title", title: "Клетка" }),
       deckSlideSchema.parse({ id: "b", kind: "list", title: "Органоиды", points: ["Ядро", "Митохондрия"], notes: "Спросить про ядро" }),
       deckSlideSchema.parse({ id: "c", kind: "thanks", title: "Спасибо!" }),
     ];
-    const deck = await readDeck(await buildDeckPptx({ title: "Клетка", slides, theme: "lavender" }, { watermark: true }));
+    const deck = await readDeck(await buildDeckPptx({ title: "Клетка", slides, theme: "lavender" }));
     expect(deck.slides).toHaveLength(3);
     expect(deck.slides[1]).toContain("Митохондрия");
     expect(deck.slides[2]).toContain("3 / 3");
-    expect(deck.slides.every((s) => s.includes(WATERMARK_TEXT.ru))).toBe(true);
     expect(deck.notes).toContain("Спросить про ядро");
-
-    const free = await readDeck(await buildDeckPptx({ title: "Клетка", slides, theme: "network" }));
-    expect(free.slides.some((s) => s.includes(WATERMARK_TEXT.ru))).toBe(false);
   });
 });

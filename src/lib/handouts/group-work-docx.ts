@@ -2,7 +2,6 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
-  Footer,
   HeadingLevel,
   Packer,
   Paragraph,
@@ -33,10 +32,7 @@ const CARD_BORDERS = {
  * Экспорт карточек групповой или парной работы в печатный документ Word (.docx).
  * Каждая группа/пара размещается на отдельной странице, чтобы карточки можно было сразу раздать классу.
  */
-export async function buildGroupWorkDocx(
-  work: GroupWork,
-  options: { watermark?: boolean } = {},
-): Promise<Buffer> {
+export async function buildGroupWorkDocx(work: GroupWork): Promise<Buffer> {
   const isKz = work.language === "kz";
   const unitLabel =
     work.mode === "pair"
@@ -178,33 +174,12 @@ export async function buildGroupWorkDocx(
     }
   });
 
-  const footers = options.watermark
-    ? {
-        default: new Footer({
-          children: [
-            new Paragraph({
-              alignment: AlignmentType.CENTER,
-              children: [
-                new TextRun({
-                  text: "Создано в Mekty — бесплатный тариф",
-                  size: 14,
-                  color: MUTED,
-                  italics: true,
-                }),
-              ],
-            }),
-          ],
-        }),
-      }
-    : undefined;
-
   const doc = new Document({
     sections: [
       {
         properties: {
           page: { margin: { top: 720, bottom: 720, left: 720, right: 720 } },
         },
-        ...(footers ? { footers } : {}),
         children,
       },
     ],

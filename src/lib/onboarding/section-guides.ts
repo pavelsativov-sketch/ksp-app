@@ -1,4 +1,7 @@
 import type { SceneName } from "@/components/three/scenes";
+import { resolveSectionGuideId } from "./section-guide-routes";
+
+export { guideStorageKey, markSectionSeen, readSeenSections, resolveSectionGuideId } from "./section-guide-routes";
 
 export interface SectionGuideStep {
   title: string;
@@ -628,56 +631,56 @@ export const SECTION_GUIDES: Record<string, SectionGuide> = {
     scene: "books",
     accent: "from-violet-500/20 via-pink-500/10 to-indigo-400/15",
     ru: {
-      badge: "Комплекты материалов",
-      title: "Сохранённые наборы раздаток",
-      subtitle: "Рабочие листы, памятки и кроссворды, сохранённые в вашем архиве для мгновенного повторного скачивания.",
+      badge: "Мои материалы",
+      title: "Все материалы ваших уроков",
+      subtitle: "Рабочие листы, карточки, кроссворды и презентации, которые вы создали к урокам, собраны здесь по урокам.",
       highlights: [
-        "Лист + памятки объединяются в один готовый .docx",
-        "Повторное скачивание не расходует лимиты генерации",
-        "Удобная привязка к классам и урокам",
+        "Материалы сохраняются автоматически, когда вы создаёте их на странице урока",
+        "Поиск по теме и скачивание всех материалов урока одним ZIP",
+        "Повторное скачивание мгновенное, без новой генерации",
       ],
       steps: [
         {
-          title: "1. Сохраняйте удачные раздатки",
-          description: "В предпросмотре раздаточных материалов на странице урока нажмите «Сохранить комплект».",
-          tip: "Вместе с текстом сохраняются критерии, ответы и ИИ-иллюстрации (до 3 МБ).",
+          title: "1. Создавайте материалы на странице урока",
+          description: "Откройте урок и в блоке «Материалы урока» создайте лист, карточки, кроссворд или презентацию.",
+          tip: "Готовый материал можно создать заново — система попросит подтверждение.",
         },
         {
-          title: "2. Скачивайте за секунду",
-          description: "Возвращайтесь в этот раздел перед уроком в параллельном классе — скачивание мгновенное и без повторной генерации.",
-          tip: "Можно выгрузить всё одним Word-документом для быстрой печати.",
+          title: "2. Находите их здесь",
+          description: "Материалы сгруппированы по урокам. Найдите урок по теме и скачайте нужный файл или весь комплект ZIP.",
+          tip: "Перед уроком в параллельном классе скачивание занимает секунду.",
         },
         {
           title: "3. Держите архив в порядке",
-          description: "Фильтруйте комплекты по классам и удаляйте устаревшие наборы.",
-          tip: "Удаление класса не удаляет ваши сохранённые комплекты.",
+          description: "Удаляйте то, что больше не нужно, — удаление спросит подтверждение.",
+          tip: "Старые сохранённые комплекты тоже показаны ниже и доступны для скачивания.",
         },
       ],
     },
     kk: {
-      badge: "Материалдар жинағы",
-      title: "Сақталған үлестірмелі жинақтар",
-      subtitle: "Қайта жүктеуге болатын жұмыс парақтары, жадынамалар мен сөзжұмбақтар мұрағаты.",
+      badge: "Менің материалдарым",
+      title: "Сабақтарыңыздың барлық материалдары",
+      subtitle: "Сабақтарға жасаған жұмыс парақтары, карточкалар, сөзжұмбақтар мен презентациялар сабақ бойынша жиналған.",
       highlights: [
-        "Жұмыс парағы мен жадынама бір .docx файлына бірігеді",
-        "Қайта жүктеу генерация лимитін алмайды",
-        "Сыныптар мен сабақтарға ыңғайлы байлау",
+        "Сабақ бетінде жасаған материалдар автоматты түрде сақталады",
+        "Тақырып бойынша іздеу және сабақтың барлық материалын бір ZIP-пен жүктеу",
+        "Қайта жүктеу лезде, жаңа генерациясыз",
       ],
       steps: [
         {
-          title: "1. Сәтті материалдарды сақтаңыз",
-          description: "Сабақ бетіндегі алдын ала қарауда «Жинақты сақтау» батырмасын басыңыз.",
-          tip: "Мәтінмен бірге критерийлер мен иллюстрациялар да сақталады.",
+          title: "1. Материалды сабақ бетінде жасаңыз",
+          description: "Сабақты ашып, «Сабақ материалдары» блогында парақ, карточка, сөзжұмбақ немесе презентация жасаңыз.",
+          tip: "Дайын материалды қайта жасауға болады — жүйе растауды сұрайды.",
         },
         {
-          title: "2. Бір секундта жүктеп алыңыз",
-          description: "Параллель сыныптағы сабақ алдында қайта генерациясыз бірден жүктеңіз.",
-          tip: "Басып шығару үшін бір Word файлымен алуға болады.",
+          title: "2. Оларды осы жерден табыңыз",
+          description: "Материалдар сабақтар бойынша топталған. Сабақты тақырыбы бойынша тауып, файлды немесе бүкіл жинақты ZIP түрінде жүктеңіз.",
+          tip: "Параллель сыныптағы сабақ алдында жүктеу бір секунд алады.",
         },
         {
           title: "3. Мұрағатты реттеп ұстаңыз",
-          description: "Жинақтарды сыныптар бойынша сүзіп, қажетсізін өшіріңіз.",
-          tip: "Сыныпты өшіру сақталған жинақтарды жоймайды.",
+          description: "Қажетсізін өшіріңіз — өшіру растауды сұрайды.",
+          tip: "Бұрын сақталған жинақтар да төменде көрсетіліп, жүктеуге қолжетімді.",
         },
       ],
     },
@@ -768,9 +771,9 @@ export const SECTION_GUIDES: Record<string, SectionGuide> = {
           tip: "Перед сохранением оценок, тем или ДЗ агент остановится и запросит ваше подтверждение.",
         },
         {
-          title: "3. Пользуйтесь инструментами ОС",
-          description: "Переключайтесь между вкладками «Браузер», «Файлы», «Редактор» и «Терминал», либо откройте полноэкранный оконный рабочий стол.",
-          tip: "Перед крупными изменениями можно сделать снимок рабочей области и откатиться в один клик.",
+          title: "3. Готовые действия для BilimClass",
+          description: "На вкладке «Рабочее место» есть кнопки без ИИ: открыть журнал, найти непроведённые уроки, отметить урок проведённым и забрать оценки в аналитику. Вкладки «Браузер», «Файлы» и «Журнал задачи» — для всего остального.",
+          tip: "Перед записью оценок агент один раз покажет таблицу «ученик — дата — значение» и попросит подтверждение.",
         },
       ],
     },
@@ -795,9 +798,9 @@ export const SECTION_GUIDES: Record<string, SectionGuide> = {
           tip: "Сабақ тақырыбын немесе үй тапсырмасын сақтамас бұрын агент сізден растау сұрайды.",
         },
         {
-          title: "3. ОЖ құралдарын пайдаланыңыз",
-          description: "«Браузер», «Файлдар», «Редактор» және «Терминал» қойындылары арасында ауысыңыз.",
-          tip: "Жұмыс аймағының көшірмесін жасап, кез келген сәтте кері қайтаруға болады.",
+          title: "3. BilimClass үшін дайын әрекеттер",
+          description: "«Жұмыс орны» қойындысында ЖИ-сыз батырмалар бар: журналды ашу, өткізілмеген сабақтарды табу, сабақты өткізілді деп белгілеу және бағаларды талдауға алу. Қалғаны үшін «Браузер», «Файлдар» және «Тапсырма журналы» қойындылары.",
+          tip: "Бағаларды жазбас бұрын агент «оқушы — күн — мән» кестесін бір рет көрсетіп, растауды сұрайды.",
         },
       ],
     },
@@ -837,11 +840,11 @@ export const SECTION_GUIDES: Record<string, SectionGuide> = {
     kk: {
       badge: "Мектеп кабинеті",
       title: "Мектепті басқару, сыныптар және конструкторлар",
-      subtitle: "Мұғалімдер мен оқу ісінің меңгерушілеріне арналған бірыңғай кеңістік: БЖБ/ТЖБ, МШБ, ЖББ, мінездемелер және келісу.",
+      subtitle: "Мұғалімдер мен оқу ісінің меңгерушілеріне арналған бірыңғай кеңістік: БЖБ/ТЖБ, МІБ, ЖББ, мінездемелер және келісу.",
       highlights: [
         "Рөлдік модель: мұғалім, оқу ісінің меңгерушісі, директор",
         "ҚМЖ-ны нақты нұсқалар мен пікірлер бойынша келісу",
-        "Дайын ЖИ-конструкторлар: БЖБ/ТЖБ, МШБ, ЖББ, ҰБТ/ББЖМ",
+        "Дайын ЖИ-конструкторлар: БЖБ/ТЖБ, МІБ, ЖББ, ҰБТ/ББЖМ",
       ],
       steps: [
         {
@@ -851,7 +854,7 @@ export const SECTION_GUIDES: Record<string, SectionGuide> = {
         },
         {
           title: "2. Арнайы конструкторларды қолданыңыз",
-          description: "Сол жақ мәзірде БЖБ/ТЖБ талдауы, МШБ анықтамалары, мінездемелер, сынып жетекшілігі және ЖББ бар.",
+          description: "Сол жақ мәзірде БЖБ/ТЖБ талдауы, МІБ анықтамалары, мінездемелер, сынып жетекшілігі және ЖББ бар.",
           tip: "Барлық дайын құжаттар Word (.docx) форматына шығарылады.",
         },
         {
@@ -1104,64 +1107,8 @@ export const SECTION_GUIDES: Record<string, SectionGuide> = {
   },
 };
 
-/**
- * Определяет, какой 3D-гид соответствует текущему маршруту.
- */
+/** Определяет, какой 3D-гид соответствует текущему маршруту. */
 export function resolveSectionGuide(pathname: string): SectionGuide | null {
-  const path = pathname.split("?")[0] || "/";
-  if (path === "/dashboard") return SECTION_GUIDES.dashboard!;
-  if (path === "/plans/new") return SECTION_GUIDES["plans-new"]!;
-  if (path === "/plans" || path.startsWith("/plans/")) return SECTION_GUIDES.plans!;
-  if (path === "/longterm" || path.startsWith("/longterm/")) return SECTION_GUIDES.longterm!;
-  if (path === "/gradebook" || path.startsWith("/gradebook/") || path === "/assignments" || path.startsWith("/assignments/")) {
-    return SECTION_GUIDES.gradebook!;
-  }
-  if (path === "/import" || path.startsWith("/import/")) return SECTION_GUIDES.import!;
-  if (path === "/ai" || path.startsWith("/ai/")) return SECTION_GUIDES["ai-history"]!;
-  if (path === "/analytics" || path.startsWith("/analytics/")) return SECTION_GUIDES.analytics!;
-  if (path === "/library" || path.startsWith("/library/")) return SECTION_GUIDES.library!;
-  if (path === "/textbooks" || path.startsWith("/textbooks/")) return SECTION_GUIDES.textbooks!;
-  if (path === "/kits" || path.startsWith("/kits/")) return SECTION_GUIDES.kits!;
-  if (path === "/templates" || path.startsWith("/templates/")) return SECTION_GUIDES.templates!;
-  if (path === "/school" || path.startsWith("/school/workspace") || path.startsWith("/school/agents")) {
-    return SECTION_GUIDES["school-os"]!;
-  }
-  if (path.startsWith("/school/reports")) return SECTION_GUIDES["school-reports"]!;
-  if (path.startsWith("/school/")) return SECTION_GUIDES["school-cabinet"]!;
-  if (path === "/favorites" || path.startsWith("/favorites/")) return SECTION_GUIDES.favorites!;
-  if (path === "/profile" || path.startsWith("/profile/") || path === "/notifications" || path === "/feedback" || path === "/redeem") {
-    return SECTION_GUIDES.profile!;
-  }
-  if (path === "/admin" || path.startsWith("/admin/")) return SECTION_GUIDES.admin!;
-  return null;
-}
-
-const STORAGE_PREFIX = "mekty:section-guide:v1:";
-
-export function guideStorageKey(userKey: string): string {
-  return `${STORAGE_PREFIX}${userKey.toLowerCase().trim() || "anon"}`;
-}
-
-export function readSeenSections(userKey: string): Set<string> {
-  if (typeof window === "undefined") return new Set();
-  try {
-    const raw = window.localStorage.getItem(guideStorageKey(userKey));
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((item): item is string => typeof item === "string"));
-  } catch {
-    return new Set();
-  }
-}
-
-export function markSectionSeen(userKey: string, sectionId: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    const seen = readSeenSections(userKey);
-    seen.add(sectionId);
-    window.localStorage.setItem(guideStorageKey(userKey), JSON.stringify([...seen]));
-  } catch {
-    /* приватный режим / переполненный localStorage — не ломаем работу */
-  }
+  const id = resolveSectionGuideId(pathname);
+  return id ? (SECTION_GUIDES[id] ?? null) : null;
 }

@@ -2,6 +2,7 @@ import "server-only";
 import { ObjectId } from "mongodb";
 import { getClient, getDb, isMongoConfigured, COL } from "@/lib/mongo";
 import { getPlatformRole } from "@/lib/admin/auth";
+import { normalizeClassName, studentKeyOf } from "@/lib/performance/types";
 import { getSchoolClasses, requireSchoolAccess, type SchoolMemberDoc } from "@/lib/school";
 import {
   hasSchoolPermission,
@@ -51,6 +52,21 @@ export async function getVisibleSchoolClassNames(userId: string, schoolId: strin
   }
   if (hasSchoolPermission(member.role, member.granted_permissions, "school:students:read_assigned")) {
     return getAssignedSchoolClassNames(schoolId, userId);
+  }
+  return [];
+}
+
+/**
+ * Те же правила, что в API посещаемости/оценок: `undefined` — вся школа
+ * (school:students:read_all), иначе только назначенные классы ([] — ничего).
+ */
+export async function getReadableClassScope(
+  member: SchoolMemberDoc,
+  schoolId: string,
+): Promise<string[] | undefined> {
+  if (hasSchoolPermission(member.role, member.granted_permissions, "school:students:read_all")) return undefined;
+  if (hasSchoolPermission(member.role, member.granted_permissions, "school:students:read_assigned")) {
+    return getAssignedSchoolClassNames(schoolId, member.user_id);
   }
   return [];
 }
@@ -198,8 +214,9 @@ export async function changeSchoolMemberRole(
         updated_at: new Date(),
       };
       if (nextRole === "student") {
-        if (studentLink?.class_name !== undefined) setPatch.class_name = studentLink.class_name.trim() || undefined;
-        if (studentLink?.student_key !== undefined) setPatch.student_key = studentLink.student_key.trim() || undefined;
+        // Тот же вид, что у записей аналитики (normalizeRecord): «7-а» → «7А», «Иванов  Иван» → «иванов иван».
+        if (studentLink?.class_name !== undefined) setPatch.class_name = normalizeClassName(studentLink.class_name) || undefined;
+        if (studentLink?.student_key !== undefined) setPatch.student_key = studentKeyOf(studentLink.student_key) || undefined;
       } else {
         setPatch.class_name = undefined;
         setPatch.student_key = undefined;

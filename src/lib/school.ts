@@ -14,6 +14,8 @@ export interface SchoolDoc {
     language: 'ru' | 'kk';
     shifts: number; // 1 or 2
     grading_system: '5-point' | '10-point';
+    /** Вступление по коду требует подтверждения директора (по умолчанию — да). */
+    require_join_approval?: boolean;
   };
   created_by: string; // user_id of creator
   created_at: Date;
@@ -33,6 +35,21 @@ export interface SchoolMemberDoc {
   class_name?: string;
   student_key?: string;
   joined_at: Date;
+}
+
+export interface SchoolJoinRequestDoc {
+  _id?: ObjectId;
+  school_id: string;
+  user_id: string;
+  full_name: string;
+  status: 'pending' | 'approved' | 'declined';
+  created_at: Date;
+  reviewed_by?: string;
+  reviewed_at?: Date;
+}
+
+export function schoolRequiresJoinApproval(school: Pick<SchoolDoc, 'settings'>): boolean {
+  return school.settings?.require_join_approval !== false;
 }
 
 export interface StudentDoc {

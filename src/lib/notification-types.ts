@@ -3,11 +3,9 @@ export type AppNotificationKind =
   | "school_comment"
   | "school_approval_update"
   | "student_result"
-  | "admin_lead_pro"
   | "admin_lead_school"
   | "admin_password_reset"
   | "admin_feedback"
-  | "plan_activated"
   | "school_invite"
   | "performance_gap"
   | "ai_safety_alert";

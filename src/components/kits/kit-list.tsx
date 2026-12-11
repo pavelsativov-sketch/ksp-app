@@ -51,12 +51,14 @@ export function KitList({
     );
   }
 
-  function remove(kitId: string) {
+  function remove(kitId: string, title: string) {
+    if (!window.confirm(locale === "kk" ? `«${title}» жинағы жойылсын ба? Мұны қайтару мүмкін емес.` : `Удалить комплект «${title}»? Это нельзя отменить.`)) return;
     startTransition(async () => {
       const form = new FormData();
       form.set("kitId", kitId);
       const res = await deleteKitAction({}, form);
       setError(res.error ?? null);
+      if (res.error) return;
       router.refresh();
     });
   }
@@ -71,7 +73,7 @@ export function KitList({
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {[
                   kit.subject_id ? subjectNames[kit.subject_id] ?? null : null,
-                  kit.grade ? `${kit.grade} класс` : null,
+                  kit.grade ? `${kit.grade} ${locale === "kk" ? "сынып" : "класс"}` : null,
                   kit.class_id ? className[kit.class_id] ?? null : null,
                   ...kit.kinds.map((k) => labels[k] ?? k),
                 ]
@@ -86,14 +88,14 @@ export function KitList({
                 </a>
               </Button>
               <Button asChild size="sm" variant="ghost">
-                <a href={`/api/kits/${kit.id}/docx?answers=0`} download title="Версия без ответов — для учеников">
-                  {c.kitsOpen} (ученикам)
+                <a href={`/api/kits/${kit.id}/docx?answers=0`} download title={locale === "kk" ? "Жауапсыз нұсқа — оқушыларға" : "Версия без ответов — для учеников"}>
+                  {locale === "kk" ? "Оқушыларға" : "Ученикам"}
                 </a>
               </Button>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  remove(kit.id);
+                  remove(kit.id, kit.title);
                 }}
               >
                 <Button type="submit" size="sm" variant="ghost" disabled={pending} aria-label={`${c.kitsDelete}: ${kit.title}`}>

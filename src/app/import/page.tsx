@@ -42,6 +42,8 @@ const COPY = {
     title: "Импорт КСП из Word",
     lead: "Загрузите .docx файл с планом урока — мы автоматически определим предмет, класс, четверть и язык плана, а вы сможете проверить всё перед сохранением.",
     onlyDocx: "Поддерживаются только файлы .docx",
+    legacyFormat: "Файлы .doc и .pdf пока не читаются: в них нет таблиц КСП в понятном виде. Откройте файл в Word и сохраните как .docx: «Файл → Сохранить как → Документ Word (.docx)». PDF откройте в Word или Google Документах и сохраните так же.",
+    formatHint: "Есть только .doc или .pdf? Откройте его в Word и сохраните как .docx («Файл → Сохранить как»).",
     tooLarge: "Файл больше 10 МБ",
     parseError: "Ошибка при обработке файла",
     networkError: "Не удалось обработать файл. Попробуйте ещё раз.",
@@ -93,6 +95,8 @@ const COPY = {
     title: "Word-тан ҚМЖ импорттау",
     lead: "Сабақ жоспары бар .docx файлын жүктеңіз — біз пәнді, сыныпты, тоқсанды және жоспар тілін автоматты түрде анықтаймыз, ал сіз сақтау алдында тексере аласыз.",
     onlyDocx: "Тек .docx файлдары қолдау табады",
+    legacyFormat: ".doc және .pdf файлдары әзірге оқылмайды: оларда ҚМЖ кестелері түсінікті түрде сақталмайды. Файлды Word-та ашып, .docx ретінде сақтаңыз: «Файл → Басқаша сақтау → Word құжаты (.docx)». PDF файлын Word немесе Google Құжаттар арқылы ашып, дәл солай сақтаңыз.",
+    formatHint: "Тек .doc немесе .pdf бар ма? Оны Word-та ашып, .docx ретінде сақтаңыз («Файл → Басқаша сақтау»).",
     tooLarge: "Файл 10 МБ-тан үлкен",
     parseError: "Файлды өңдеу қатесі",
     networkError: "Файлды өңдеу мүмкін болмады. Қайтадан көріңіз.",
@@ -160,8 +164,9 @@ export default function ImportPage() {
 
   const handleFile = useCallback(
     async (file: File) => {
-      if (!file.name.toLowerCase().endsWith(".docx")) {
-        setParseState({ status: "error", message: c.onlyDocx });
+      const name = file.name.toLowerCase();
+      if (!name.endsWith(".docx")) {
+        setParseState({ status: "error", message: /\.(doc|pdf|rtf|odt)$/.test(name) ? c.legacyFormat : c.onlyDocx });
         return;
       }
       if (file.size > 10 * 1024 * 1024) {
@@ -174,7 +179,7 @@ export default function ImportPage() {
         const form = new FormData();
         form.append("file", file);
         const res = await fetch("/api/import/docx", { method: "POST", body: form });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           setParseState({ status: "error", message: data.error ?? c.parseError });
           return;
@@ -202,7 +207,7 @@ export default function ImportPage() {
         setParseState({ status: "error", message: c.networkError });
       }
     },
-    [c.defaultTitle, c.networkError, c.onlyDocx, c.parseError, c.tooLarge],
+    [c.defaultTitle, c.legacyFormat, c.networkError, c.onlyDocx, c.parseError, c.tooLarge],
   );
 
   const onDrop = useCallback(
@@ -285,6 +290,15 @@ export default function ImportPage() {
           onDragOver={onDragOver}
           onDragLeave={onDragLeave}
           onClick={() => inputRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              inputRef.current?.click();
+            }
+          }}
+          role="button"
+          tabIndex={0}
+          aria-busy={parseState.status === "parsing"}
           className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-20 text-center transition-colors ${
             dragOver
               ? "border-primary bg-primary-soft"
@@ -308,6 +322,7 @@ export default function ImportPage() {
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{c.dropSub}</p>
           <p className="mt-4 text-xs text-muted-foreground">{c.dropLimit}</p>
+          <p className="mt-1 max-w-md text-xs text-muted-foreground">{c.formatHint}</p>
         </div>
       ) : null}
 

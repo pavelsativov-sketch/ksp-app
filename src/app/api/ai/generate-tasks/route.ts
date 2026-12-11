@@ -60,8 +60,7 @@ export async function POST(request: Request) {
   });
   if (!guard.allowed) return guardErrorResponse(guard);
 
-  // Генерация заданий — вспомогательная AI-операция: тоже под тарифной квотой,
-  // иначе лимит КСП обходится через неё.
+  // Генерация заданий — вспомогательная AI-операция (учёт assist).
   const quota = await reserveQuotaOrResponse(auth.user, "assist");
   if (!quota.ok) return quota.response;
 

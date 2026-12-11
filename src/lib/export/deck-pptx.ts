@@ -2,7 +2,7 @@ import PptxGenJS from "pptxgenjs";
 import JSZip from "jszip";
 import { DECK_PALETTES, descriptorPoints, parseBranch, splitThesis, type DeckPalette, type DeckSlide, type DeckTheme } from "@/lib/materials/deck-types";
 import { formatMathPlain } from "@/lib/math/render-math";
-import { addSlideNumber, addWatermark, WATERMARK_TEXT } from "./pptx-footer";
+import { addSlideNumber } from "./pptx-footer";
 
 /** Презентация из конструктора: макеты, цвета темы, переходы и появление элементов. */
 
@@ -371,7 +371,7 @@ export async function addAnimations(buffer: Buffer): Promise<Buffer> {
 
 export async function buildDeckPptx(
   deck: { title: string; slides: DeckSlide[]; theme: DeckTheme },
-  options: { images?: SlideImages; watermark?: boolean } = {},
+  options: { images?: SlideImages } = {},
 ): Promise<Buffer> {
   const pres = new PptxGenJS();
   pres.layout = "LAYOUT_WIDE";
@@ -396,7 +396,6 @@ export async function buildDeckPptx(
     if (slide.notes) s.addNotes(slide.notes);
     const dark = slide.kind === "thanks" || Boolean(slide.takeaway);
     addSlideNumber(s, index, deck.slides.length, { x: 11.9, y: 7.08, w: 1.2, h: 0.3 }, dark ? "ffffff" : p.muted);
-    if (options.watermark) addWatermark(s, WATERMARK_TEXT.ru, { x: PAD, y: 7.08, w: 6, h: 0.3 }, [{ color: dark ? "ffffff" : p.muted }]);
   });
 
   return addAnimations((await pres.write({ outputType: "nodebuffer" })) as Buffer);

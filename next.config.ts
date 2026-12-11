@@ -80,7 +80,6 @@ const nextConfig: NextConfig = {
     optimizePackageImports: [
       "lucide-react",
       "@radix-ui/react-dialog",
-      "@radix-ui/react-dropdown-menu",
       "@radix-ui/react-select",
       "@radix-ui/react-tabs",
       "@radix-ui/react-label",
@@ -143,6 +142,13 @@ const nextConfig: NextConfig = {
       };
     }
     return config;
+  },
+  // Платные тарифы убраны; старые ссылки на /pricing и /redeem ведут в продукт.
+  async redirects() {
+    return [
+      { source: "/pricing", destination: "/", permanent: true },
+      { source: "/redeem", destination: "/dashboard", permanent: true },
+    ];
   },
   async headers() {
     return [

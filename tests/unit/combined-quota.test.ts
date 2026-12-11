@@ -11,7 +11,6 @@ vi.mock("@/lib/billing/quota", async (original) => ({
 }));
 vi.mock("@/lib/handouts/generate", () => ({ generateHandout: mock.generate }));
 vi.mock("@/lib/handouts/docx", () => ({ buildCombinedDocx: async () => Buffer.from("docx") }));
-vi.mock("@/lib/billing/watermark", () => ({ resolveWatermark: async () => null }));
 
 import { POST } from "@/app/api/handouts/combined/route";
 

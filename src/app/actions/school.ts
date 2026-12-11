@@ -1,8 +1,9 @@
 "use server";
 
 import { getCurrentUser } from '@/lib/auth';
-import { createSchool, addSchoolMember } from '@/lib/school';
-import { isStudentOnlyUser } from '@/lib/school-permissions';
+import { createSchool, addSchoolMember, schoolRequiresJoinApproval, type SchoolDoc, type SchoolJoinRequestDoc } from '@/lib/school';
+import { isStudentOnlyUser, requireSchoolPermission } from '@/lib/school-permissions';
+import { ObjectId } from 'mongodb';
 import { getDb, COL } from '@/lib/mongo';
 import { checkRateLimitAsync } from '@/lib/rate-limit';
 import { log } from '@/lib/logger';
@@ -91,7 +92,7 @@ const joinSchema = z.object({
     .regex(/^[A-Za-z0-9-]+$/, "Код школы содержит недопустимые символы"),
 });
 
-export async function joinSchoolAction(code: string): Promise<{ ok: true } | { error: string }> {
+export async function joinSchoolAction(code: string): Promise<{ ok: true; pending: boolean } | { error: string }> {
   const user = await getCurrentUser();
   if (!user) return { error: 'Unauthorized' };
 
@@ -109,7 +110,7 @@ export async function joinSchoolAction(code: string): Promise<{ ok: true } | { e
   try {
     const db = await getDb();
     const school = await db
-      .collection(COL.schools)
+      .collection<SchoolDoc>(COL.schools)
       .findOne({ code: { $regex: `^${parsed.data.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
 
     // Одинаковый ответ для «нет такого кода» и «нет такого пользователя»,
@@ -126,13 +127,26 @@ export async function joinSchoolAction(code: string): Promise<{ ok: true } | { e
     });
     if (member) return { error: 'Вы уже состоите в этой школе' };
 
-    await addSchoolMember(school._id.toString(), {
+    if (schoolRequiresJoinApproval(school)) {
+      // Код — не пропуск: доступ к данным учеников появится только после подтверждения директором.
+      await db.collection<SchoolJoinRequestDoc>(COL.schoolJoinRequests).updateOne(
+        { school_id: school._id!.toString(), user_id: user.id },
+        {
+          $set: { full_name: user.fullName || user.email, status: 'pending', created_at: new Date() },
+          $unset: { reviewed_by: '', reviewed_at: '' },
+        },
+        { upsert: true },
+      );
+      return { ok: true, pending: true };
+    }
+
+    await addSchoolMember(school._id!.toString(), {
       user_id: user.id,
       role: 'teacher',
       full_name: user.fullName || user.email,
     });
 
-    return { ok: true };
+    return { ok: true, pending: false };
   } catch (error) {
     log.error('joinSchool failed', {
       userId: user.id,
@@ -140,5 +154,60 @@ export async function joinSchoolAction(code: string): Promise<{ ok: true } | { e
     });
     // Наружу — нейтральный текст: сообщения Mongo раскрывали бы структуру БД.
     return { error: 'Не удалось присоединиться к школе' };
+  }
+}
+
+/** Директор (school:members:manage) подтверждает или отклоняет заявку на вступление по коду. */
+export async function reviewJoinRequestAction(
+  schoolId: string,
+  requestId: string,
+  decision: 'approve' | 'decline',
+): Promise<{ ok: true } | { error: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { error: 'Unauthorized' };
+  if (!ObjectId.isValid(requestId) || !['approve', 'decline'].includes(decision)) return { error: 'Некорректная заявка' };
+  try {
+    await requireSchoolPermission(user.id, schoolId, 'school:members:manage');
+    const db = await getDb();
+    const requests = db.collection<SchoolJoinRequestDoc>(COL.schoolJoinRequests);
+    const request = await requests.findOne({ _id: new ObjectId(requestId), school_id: schoolId, status: 'pending' });
+    if (!request) return { error: 'Заявка не найдена или уже рассмотрена' };
+    if (decision === 'approve') {
+      const existing = await db.collection(COL.schoolMembers).findOne({ school_id: schoolId, user_id: request.user_id });
+      if (!existing) {
+        await addSchoolMember(schoolId, { user_id: request.user_id, role: 'teacher', full_name: request.full_name }, user.id);
+      }
+    }
+    await requests.updateOne(
+      { _id: request._id, status: 'pending' },
+      { $set: { status: decision === 'approve' ? 'approved' : 'declined', reviewed_by: user.id, reviewed_at: new Date() } },
+    );
+    return { ok: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith('Access denied')) return { error: 'Недостаточно прав' };
+    log.error('reviewJoinRequest failed', { userId: user.id, reason: message });
+    return { error: 'Не удалось обработать заявку' };
+  }
+}
+
+/** Включает/выключает обязательное подтверждение вступления по коду. */
+export async function setJoinApprovalAction(schoolId: string, required: boolean): Promise<{ ok: true } | { error: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { error: 'Unauthorized' };
+  if (!ObjectId.isValid(schoolId)) return { error: 'Некорректная школа' };
+  try {
+    await requireSchoolPermission(user.id, schoolId, 'school:members:manage');
+    const db = await getDb();
+    await db.collection<SchoolDoc>(COL.schools).updateOne(
+      { _id: new ObjectId(schoolId) },
+      { $set: { 'settings.require_join_approval': Boolean(required), updated_at: new Date() } },
+    );
+    return { ok: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith('Access denied')) return { error: 'Недостаточно прав' };
+    log.error('setJoinApproval failed', { userId: user.id, reason: message });
+    return { error: 'Не удалось сохранить настройку' };
   }
 }

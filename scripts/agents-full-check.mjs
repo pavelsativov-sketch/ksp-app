@@ -78,7 +78,6 @@ const staticPhase = phase("static", (check) => {
   const mode = read("src/lib/agents/runtime-mode.ts");
   const wsRuntime = read("src/lib/workspace/runtime.ts");
   check("режим: рабочая область только в Vercel Sandbox (нет local/external)", mode && !/"local"|"external"/.test(mode) && /"vercel-sandbox"/.test(mode));
-  check("режим: есть проверка настройки agentRuntimeProblems", mode && /export function agentRuntimeProblems/.test(mode));
   check("workspace/runtime: выбор среды идёт через runtime-mode", wsRuntime && /getWorkspaceTarget/.test(wsRuntime) && !/process\.env\.VERCEL/.test(wsRuntime));
   check("browser-rpc: выбор раннера идёт через runtime-mode", rpc && /getBrowserTarget/.test(rpc) && !/process\.env\.VERCEL/.test(rpc));
   check("browser-session: выбор раннера идёт через runtime-mode", browser_session() && /getBrowserTarget/.test(browser_session()) && !/process\.env\.VERCEL/.test(browser_session()));

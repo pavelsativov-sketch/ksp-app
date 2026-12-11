@@ -5,9 +5,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Loader2, Copy, Check, Printer, Sparkles, BarChart3, FileCheck2, DownloadCloud } from "lucide-react";
 import { SorSochGenerator } from "@/components/school/sor-soch-generator";
-import { RosterPicker } from "@/components/school/roster-picker";
+import { AnalyticsSorPicker } from "@/components/school/analytics-picker";
 import { SchoolDocxButton } from "@/components/school/school-docx-button";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import { QUALITY_MIN_RATIO, qualityShare } from "@/lib/school/quality";
 
 interface OnlineSorSession {
   workId: string;
@@ -27,15 +28,13 @@ export default function SorSochPage() {
   const isKk = locale === "kk";
   const [mode, setMode] = useState<"create" | "analyze">("create");
 
-  const [subject, setSubject] = useState("Алгебра");
+  const [subject, setSubject] = useState("");
   const [grade, setGrade] = useState("8");
   const [quarter, setQuarter] = useState("1");
   const [workType, setWorkType] = useState("СОР №1");
   const [maxScore, setMaxScore] = useState("20");
-  const [scores, setScores] = useState(
-    "18, 15, 20, 14, 12, 19, 16, 11, 20, 17, 13, 8, 15, 17, 16, 14, 19, 18, 15, 10",
-  );
-  const [topic, setTopic] = useState("Квадратные корни и действительные числа");
+  const [scores, setScores] = useState("");
+  const [topic, setTopic] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -81,15 +80,16 @@ export default function SorSochPage() {
     }
   }
 
+  // Ноль — тоже результат: раньше нулевые баллы выпадали из статистики.
   const parsedScores = scores
     .split(/[\s,;]+/)
-    .map(Number)
-    .filter((n) => !isNaN(n) && n > 0);
+    .filter((part) => part !== "")
+    .map((part) => Number(part.replace(",", ".")))
+    .filter((n) => Number.isFinite(n) && n >= 0);
   const max = Number(maxScore) || 20;
   const count = parsedScores.length;
   const avg = count ? (parsedScores.reduce((a, b) => a + b, 0) / count).toFixed(1) : 0;
-  const qualityCount = parsedScores.filter((s) => s / max >= 0.65).length;
-  const qualityPercent = count ? Math.round((qualityCount / count) * 100) : 0;
+  const qualityPercent = Math.round((qualityShare(parsedScores.map((s) => s / max)) ?? 0) * 100);
   const passCount = parsedScores.filter((s) => s / max >= 0.4).length;
   const passPercent = count ? Math.round((passCount / count) * 100) : 0;
 
@@ -115,10 +115,10 @@ export default function SorSochPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Ошибка генерации");
+      if (!res.ok) throw new Error(data.error || (isKk ? "Құжат жасалмады." : "Ошибка генерации"));
       setResult(data.result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось сформировать анализ");
+      setError(err instanceof Error ? err.message : isKk ? "Талдауды құру мүмкін болмады." : "Не удалось сформировать анализ");
     } finally {
       setLoading(false);
     }
@@ -134,10 +134,10 @@ export default function SorSochPage() {
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 md:px-6">
       <header className="space-y-3">
-        <p className="editorial-kicker text-violet-400">
+        <p className="editorial-kicker">
           {isKk ? "Критериалды бағалау (БЖБ / ТЖБ)" : "Суммативное оценивание (СОР / СОЧ)"}
         </p>
-        <h1 className="editorial-display text-3xl font-bold">
+        <h1 className="editorial-display text-3xl">
           {isKk
             ? "БЖБ және ТЖБ конструкторы мен талдауы"
             : "Конструктор и анализ СОР / СОЧ (БЖБ / ТЖБ)"}
@@ -153,7 +153,7 @@ export default function SorSochPage() {
             type="button"
             variant={mode === "create" ? "default" : "outline"}
             onClick={() => setMode("create")}
-            className="gap-2"
+            className="h-auto min-h-10 gap-2 whitespace-normal text-left"
           >
             <FileCheck2 className="size-4" />
             {isKk
@@ -164,7 +164,7 @@ export default function SorSochPage() {
             type="button"
             variant={mode === "analyze" ? "default" : "outline"}
             onClick={() => setMode("analyze")}
-            className="gap-2"
+            className="h-auto min-h-10 gap-2 whitespace-normal text-left"
           >
             <BarChart3 className="size-4" />
             {isKk ? "БЖБ / ТЖБ нәтижелерін талдау" : "Анализ результатов СОР / СОЧ"}
@@ -215,17 +215,17 @@ export default function SorSochPage() {
                 </div>
               )}
 
-              <RosterPicker
-                mode="class"
-                locale={locale}
-                onSelectClass={(cls, classScores) => {
-                  setGrade(cls);
-                  if (classScores.length > 0) {
-                    const scaled = classScores.map((s) =>
-                      Math.max(1, Math.round((s / 10) * (Number(maxScore) || 20))),
-                    );
-                    setScores(scaled.join(", "));
-                  }
+              {/* Вместо ручного ввода баллов — результаты СОР/СОЧ из аналитики (без имён). */}
+              <AnalyticsSorPicker
+                isKk={isKk}
+                onApply={({ className, subject: picked, quarter: q, work }) => {
+                  setGrade(className);
+                  setSubject(picked);
+                  setQuarter(String(q));
+                  if (work.kind === "soch") setWorkType("СОЧ");
+                  setMaxScore(String(work.maxScore));
+                  if (work.topic) setTopic(work.topic);
+                  setScores(work.scores.join(", "));
                 }}
               />
 
@@ -238,6 +238,7 @@ export default function SorSochPage() {
                     type="text"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
+                    placeholder={isKk ? "Мысалы: Алгебра" : "Например: Алгебра"}
                     className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-violet-500"
                   />
                 </div>
@@ -307,6 +308,7 @@ export default function SorSochPage() {
                   type="text"
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
+                  placeholder={isKk ? "Мысалы: Квадрат түбірлер" : "Например: Квадратные корни"}
                   className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-violet-500"
                 />
               </div>
@@ -324,7 +326,7 @@ export default function SorSochPage() {
                   value={scores}
                   onChange={(e) => setScores(e.target.value)}
                   rows={4}
-                  placeholder="18, 15, 20, 14, 12, 19, 16..."
+                  placeholder={isKk ? "Оқушылардың баллдарын үтір арқылы енгізіңіз: 18, 15, 20…" : "Введите баллы учеников через запятую: 18, 15, 20…"}
                   className="mt-1 w-full rounded-lg border bg-background p-3 text-xs tabular-nums outline-none focus:border-violet-500"
                 />
               </div>
@@ -333,7 +335,7 @@ export default function SorSochPage() {
                 <div className="grid grid-cols-3 gap-2 rounded-xl border border-violet-500/20 bg-violet-500/5 p-3 text-center">
                   <div>
                     <p className="text-[10px] uppercase text-muted-foreground">
-                      {isKk ? "Сапа" : "Качество"}
+                      <abbr title={isKk ? `«4» және «5»: ең жоғары балдың ≥ ${Math.round(QUALITY_MIN_RATIO * 100)}%` : `«4» и «5»: ≥ ${Math.round(QUALITY_MIN_RATIO * 100)}% от максимума`} className="no-underline">{isKk ? "Сапа" : "Качество"}</abbr>
                     </p>
                     <p className="text-base font-bold text-violet-400">{qualityPercent}%</p>
                   </div>

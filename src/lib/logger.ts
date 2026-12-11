@@ -3,8 +3,8 @@
  *
  * Раньше по проекту было 35 разбросанных `console.error`, которые в
  * serverless-окружении не собирались в одном месте — о поломке узнавали
- * от учителя в мессенджере. Здесь единый формат, уровни, контекст
- * запроса и опциональная отправка в Sentry, если задан DSN.
+ * от учителя в мессенджере. Здесь единый формат, уровни
+ * и опциональная отправка в Sentry, если задан DSN.
  */
 
 type Level = "debug" | "info" | "warn" | "error";
@@ -22,18 +22,6 @@ function shouldLog(level: Level): boolean {
   return LEVEL_ORDER[level] >= LEVEL_ORDER[minLevel()];
 }
 
-/** Идентификатор сквозного запроса: связывает ошибки одного пользователя. */
-let currentRequestId: string | null = null;
-
-export function newRequestId(): string {
-  currentRequestId = crypto.randomUUID();
-  return currentRequestId;
-}
-
-export function requestId(): string | null {
-  return currentRequestId;
-}
-
 function emit(level: Level, message: string, context?: Record<string, unknown>): void {
   // Модуль может попасть в клиентский бандл через цепочку импортов
   // (например, из общего слоя AI), поэтому проверяем окружение.
@@ -43,7 +31,6 @@ function emit(level: Level, message: string, context?: Record<string, unknown>):
     level,
     msg: message,
     ts: new Date().toISOString(),
-    ...(currentRequestId ? { requestId: currentRequestId } : {}),
     ...context,
   };
   // Структурированная строка: агрегаторы (Workers Logs, Papertrail) умеют её разбирать.
@@ -59,7 +46,52 @@ function emit(level: Level, message: string, context?: Record<string, unknown>):
 }
 
 /**
- * Отправка ошибки в Sentry по DSN через ingest-эндпоинт.
+ * Конверт Sentry (envelope) для одного события: заголовок, заголовок элемента, событие.
+ * Возвращает null для некорректного DSN. Экспортируется для теста формата.
+ */
+export function buildSentryEnvelope(
+  dsn: string,
+  message: string,
+  context?: Record<string, unknown>,
+  nowMs = Date.now(),
+): { url: string; body: string; authHeader: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(dsn);
+  } catch {
+    return null;
+  }
+  // Формат DSN: https://<publicKey>@<host>[/<path>]/<projectId>
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  const projectId = segments.pop();
+  if (!projectId || !parsed.username) return null;
+  const prefix = segments.length ? `/${segments.join("/")}` : "";
+  const eventId = crypto.randomUUID().replace(/-/g, "");
+  const sentAt = new Date(nowMs).toISOString();
+  const event = {
+    event_id: eventId,
+    timestamp: nowMs / 1000,
+    platform: "node",
+    level: "error",
+    logger: "ksp-app",
+    environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "production",
+    message: { formatted: message },
+    extra: context ?? {},
+  };
+  const body = [
+    JSON.stringify({ event_id: eventId, sent_at: sentAt }),
+    JSON.stringify({ type: "event", content_type: "application/json" }),
+    JSON.stringify(event),
+  ].join("\n") + "\n";
+  return {
+    url: `${parsed.protocol}//${parsed.host}${prefix}/api/${projectId}/envelope/`,
+    body,
+    authHeader: `Sentry sentry_version=7, sentry_client=ksp-app/1.0, sentry_key=${parsed.username}`,
+  };
+}
+
+/**
+ * Отправка ошибки в Sentry через envelope-эндпоинт (store/ устарел).
  *
  * Сделано без пакета @sentry/nextjs намеренно: мониторинг не должен быть
  * обязательной зависимостью сборки — без DSN код просто не выполняется.
@@ -67,27 +99,13 @@ function emit(level: Level, message: string, context?: Record<string, unknown>):
 async function sendToSentry(message: string, context?: Record<string, unknown>): Promise<void> {
   const dsn = process.env.SENTRY_DSN;
   if (!dsn) return;
+  const envelope = buildSentryEnvelope(dsn, message, context);
+  if (!envelope) return;
   try {
-    // Формат DSN: https://<publicKey>@<host>/<projectId>
-    const url = new URL(dsn);
-    const projectId = url.pathname.replace(/^\//, "");
-    if (!projectId) return;
-    const envelope = JSON.stringify({
-      event_id: crypto.randomUUID().replace(/-/g, ""),
-      timestamp: new Date().toISOString(),
-      platform: "node",
-      level: "error",
-      logger: "ksp-app",
-      message: { formatted: message },
-      extra: context ?? {},
-    });
-    await fetch(`https://${url.host}/api/${projectId}/store/`, {
+    await fetch(envelope.url, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Sentry-Auth": `Sentry sentry_version=7, sentry_client=ksp-app/1.0, sentry_key=${url.username}`,
-      },
-      body: envelope,
+      headers: { "Content-Type": "application/x-sentry-envelope", "X-Sentry-Auth": envelope.authHeader },
+      body: envelope.body,
     });
   } catch {
     // Ошибка отправки в мониторинг не должна влиять на работу приложения.

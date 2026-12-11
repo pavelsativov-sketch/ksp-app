@@ -25,7 +25,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
   return <main className="mx-auto max-w-[1400px] space-y-6 px-4 py-12 md:px-6">
     <header><p className="editorial-kicker"><Link prefetch={false} href="/admin" className="underline">Администрирование</Link></p>
       <h1 className="editorial-display mt-3 text-4xl">Пользователи</h1>
-      <p className="mt-3 text-sm text-muted-foreground">Найдено: {data.total.toLocaleString("ru-RU")}. Расход и лимит — КСП в текущем месяце UTC, с учётом бонусов.</p></header>
+      <p className="mt-3 text-sm text-muted-foreground">Найдено: {data.total.toLocaleString("ru-RU")}. КСП — генерации в текущем месяце UTC.</p></header>
     <form action="/admin/users" method="get" role="search" className={s.form}>
       <label className={s.field}>Поиск по имени, email или ID
         <input name="q" defaultValue={data.q} maxLength={100} className={`${s.input} w-80 max-w-full`} />
@@ -35,13 +35,11 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
     </form>
     <div className={`${s.panel} ${s.tableWrap}`}>
       <table className={s.table}>
-        <thead><tr>{["Пользователь", "Регистрация", "Тариф", "КСП / лимит", "Планов", "Активность"].map((t) => <th key={t}>{t}</th>)}</tr></thead>
+        <thead><tr>{["Пользователь", "Регистрация", "КСП за месяц", "Планов", "Активность"].map((t) => <th key={t}>{t}</th>)}</tr></thead>
         <tbody>{data.users.map((u) => <tr key={u.id}>
           <td><Link prefetch={false} href={`/admin/users/${u.id}`} className={s.link}>{u.name || "Без имени"}</Link><p>{u.email}</p></td>
           <td>{date(u.createdAt)}</td>
-          <td><span className={u.plan === "pro" ? `${s.pill} ${s.pillPro}` : s.pill}>{u.plan === "pro" ? "Pro" : "Free"}</span>
-            {u.plan === "pro" && <p className={s.small}>{u.expiresAt ? `до ${date(u.expiresAt)}` : "бессрочно"}</p>}</td>
-          <td className="tabular-nums">{u.generationsUsed} / {u.generationsLimit ?? "∞"}</td>
+          <td className="tabular-nums">{u.generationsUsed}</td>
           <td className="tabular-nums">{u.plansCount}</td>
           <td>{date(u.lastActivity)}</td>
         </tr>)}</tbody>

@@ -20,4 +20,13 @@ describe("practice results sync", () => {
     )!;
     expect(r).toMatchObject({ ownerId: "t1", className: "7А", topic: "Проценты", kind: "homework", scorePct: 75, date: "2026-11-02", source: "assignment", sourceRef: "attempt:abc", studentName: "Иванов Иван" });
   });
+
+  it("prefers explicit class/topic fields over the title (renamed assignment)", () => {
+    const r = attemptToRecord(
+      "t1",
+      { title: "Мой вариант", subject: "Математика", performance_practice: { class_name: "7Б", topic: "Дроби" } },
+      { student_name: "Иванов Иван", score: 1, max_score: 2, created_at: new Date("2026-11-02T10:00:00Z") },
+    )!;
+    expect(r).toMatchObject({ className: "7Б", topic: "Дроби", scorePct: 50 });
+  });
 });

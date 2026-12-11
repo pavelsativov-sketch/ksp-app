@@ -54,7 +54,7 @@ export function MailDiagnosticsCard({
         <div>
           <h3 className="text-lg font-bold">Почта и уведомления в продакшене</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            Проверьте живую доставку писем (Resend), Telegram-алертов и встроенного колокольчика для новых заявок Pro/Школа и сброса пароля.
+            Проверьте живую доставку писем (Resend), Telegram-алертов и встроенного колокольчика для новых заявок школ и сброса пароля.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">

@@ -42,11 +42,9 @@ vi.mock("@/lib/materials/presenton", async (original) => ({
 }));
 vi.mock("@/lib/plans-repo", () => ({ getPlanById: mock.plan, getSubjectById: async () => null }));
 vi.mock("@/lib/export/pptx", () => ({ buildKspPptx: async () => Buffer.from("PKlocal") }));
-vi.mock("@/lib/billing/watermark", () => ({ resolveWatermark: async () => null }));
 
 import { POST as entModoPOST } from "@/app/api/ai/ent-modo/route";
 import { POST as sorSochPOST } from "@/app/api/ai/sor-soch/route";
-import { POST as svgPOST } from "@/app/api/ai/svg-diagram/route";
 import { POST as schoolToolsPOST } from "@/app/api/school/ai-tools/route";
 import { POST as presentonPOST } from "@/app/api/materials/presenton/route";
 
@@ -84,12 +82,6 @@ describe("вид квоты новых маршрутов", () => {
     expect(res.status).toBe(429);
     expect(mock.reserve).toHaveBeenCalledTimes(1);
     expect(mock.reserve.mock.calls[0]![1]).toBe("assist");
-  });
-
-  it("учебная схема строится без AI и квоты", async () => {
-    const res = await svgPOST(post({ prompt: "круговорот воды" }), routeCtx);
-    expect(res.status).toBe(200);
-    expect(mock.reserve).not.toHaveBeenCalled();
   });
 });
 

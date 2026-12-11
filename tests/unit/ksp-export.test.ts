@@ -115,14 +115,8 @@ describe("buildKspDocx", () => {
     expect(documentXml).toContain("ЕМН");
   });
 
-  it("adds the free-plan watermark footer only when requested", async () => {
-    const marked = await JSZip.loadAsync(await buildKspDocx(makePlan(), { watermark: true }));
-    const footer = marked.file(/^word\/footer\d*\.xml$/)[0];
-    expect(footer).toBeDefined();
-    const footerXml = await footer.async("string");
-    expect(footerXml).toContain("бесплатный тариф");
-
-    const clean = await JSZip.loadAsync(await buildKspDocx(makePlan(), { watermark: false }));
+  it("does not add a tariff footer", async () => {
+    const clean = await JSZip.loadAsync(await buildKspDocx(makePlan()));
     expect(clean.file(/^word\/footer\d*\.xml$/)).toHaveLength(0);
   });
 });

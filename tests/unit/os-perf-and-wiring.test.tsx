@@ -23,12 +23,11 @@ vi.mock("@/lib/school/sys-info", () => ({
 
 import { clientPointToRemote, remoteBoxToOverlay } from "@/lib/agents/viewport-coords";
 import { browserFailure } from "@/lib/agents/browser-failure";
-import { useWorkspaceStore } from "@/lib/store/workspace";
+import { redirect } from "next/navigation";
 import { useOsShellStore } from "@/lib/store/os-shell";
-import { Window } from "@/components/workspace/window";
 import { SchoolWorkspace } from "@/components/school/school-workspace";
-import { Workspace } from "@/components/workspace/workspace";
-import WorkspacePage from "@/app/school/workspace/page";
+import SchoolPage from "@/app/school/page";
+import LegacyWorkspacePage from "@/app/school/workspace/page";
 import {
   clearActiveAgentTask,
   invalidateSharedTasksCache,
@@ -44,7 +43,6 @@ class StubResizeObserver {
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", StubResizeObserver);
-  useWorkspaceStore.setState({ windows: [], activeWindowId: null, editorOpenSeq: 0 });
   useOsShellStore.setState({ tab: "os" });
   clearActiveAgentTask();
   invalidateSharedTasksCache();
@@ -92,31 +90,8 @@ describe("viewport-coords (object-fit: contain)", () => {
   });
 });
 
-describe("Window interactions and Zustand focus guard", () => {
-  it("does not clone windows on redundant focusWindow and isolates titlebar buttons", () => {
-    act(() => {
-      useWorkspaceStore.getState().openWindow("w1", "Файлы", "file-manager");
-    });
-    const before = useWorkspaceStore.getState().windows;
-    act(() => {
-      useWorkspaceStore.getState().focusWindow("w1");
-    });
-    expect(useWorkspaceStore.getState().windows).toBe(before);
-
-    render(
-      <Window id="w1" title="Файлы">
-        <div>Тело окна</div>
-      </Window>,
-    );
-    const minBtn = screen.getByRole("button", { name: "Свернуть окно «Файлы»" });
-    fireEvent.pointerDown(minBtn);
-    fireEvent.click(minBtn);
-    expect(useWorkspaceStore.getState().windows[0]?.isMinimized).toBe(true);
-  });
-});
-
 describe("SchoolWorkspace & /school/workspace routing", () => {
-  it("makes zero /api/agents/control polls when idle and re-triggers editor even on same filename", async () => {
+  it("makes zero /api/agents/control polls when idle and opens the files tab on request", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/api/agents/sandbox")) {
@@ -135,48 +110,32 @@ describe("SchoolWorkspace & /school/workspace routing", () => {
     expect(controlCalls).toHaveLength(0);
 
     act(() => {
-      useWorkspaceStore.getState().openInEditor("lesson.md");
-    });
-    expect(useWorkspaceStore.getState().editorOpenSeq).toBe(1);
-    expect(useOsShellStore.getState().tab).toBe("editor");
-
-    act(() => {
-      useOsShellStore.getState().setTab("files");
+      window.dispatchEvent(new CustomEvent("mekty:open-workspace-tab", { detail: { tab: "files" } }));
     });
     expect(useOsShellStore.getState().tab).toBe("files");
-
-    act(() => {
-      useWorkspaceStore.getState().openInEditor("lesson.md");
-    });
-    expect(useWorkspaceStore.getState().editorOpenSeq).toBe(2);
-    expect(useOsShellStore.getState().tab).toBe("editor");
   });
 
-  it("renders SchoolWorkspace by default and floating desktop OS for ?mode=desktop or ?os=computer-use", async () => {
-    const defaultEl = await WorkspacePage({ searchParams: Promise.resolve({}) });
+  it("/school renders the tabbed workspace; old /school/workspace links redirect with their query", async () => {
+    const defaultEl = (await SchoolPage({ searchParams: Promise.resolve({}) })) as React.ReactElement<{ initialTab?: string; initialUrl?: string }>;
     expect(defaultEl.type).toBe(SchoolWorkspace);
     expect(defaultEl.props.initialTab).toBe("os");
 
-    const desktopEl = await WorkspacePage({ searchParams: Promise.resolve({ mode: "desktop" }) });
-    expect(desktopEl.type).toBe(Workspace);
-
-    const computerUseEl = await WorkspacePage({ searchParams: Promise.resolve({ os: "computer-use" }) });
-    expect(computerUseEl.type).toBe(Workspace);
-    expect(computerUseEl.props.initialApp).toBe("computer-use");
-
-    const splitEl = await WorkspacePage({
+    const splitEl = (await SchoolPage({
       searchParams: Promise.resolve({ tab: "browser", url: "https://example.com" }),
-    });
-    expect(splitEl.type).toBe(SchoolWorkspace);
+    })) as React.ReactElement<{ initialTab?: string; initialUrl?: string }>;
     expect(splitEl.props.initialTab).toBe("browser");
     expect(splitEl.props.initialUrl).toBe("https://example.com");
+
+    const unsafe = (await SchoolPage({ searchParams: Promise.resolve({ url: "javascript:alert(1)" }) })) as React.ReactElement<{ initialTab?: string; initialUrl?: string }>;
+    expect(unsafe.props.initialUrl).toBeUndefined();
+
+    await LegacyWorkspacePage({ searchParams: Promise.resolve({ tab: "browser", url: "https://bilimclass.kz/a?b=1" }) });
+    expect(redirect).toHaveBeenLastCalledWith("/school?tab=browser&url=https%3A%2F%2Fbilimclass.kz%2Fa%3Fb%3D1");
+    await LegacyWorkspacePage({ searchParams: Promise.resolve({}) });
+    expect(redirect).toHaveBeenLastCalledWith("/school");
   });
 
   it("marks fullscreen OS surfaces with data-os-fullscreen so AppShell header does not block pointer clicks", () => {
-    const ws = render(<Workspace />);
-    expect(ws.container.querySelector('[data-os-fullscreen="true"]')).toBeTruthy();
-    cleanup();
-
     render(<SchoolWorkspace />);
     const osRegion = screen.getByRole("region", { name: "Рабочая область ОС" });
     expect(osRegion.getAttribute("data-os-fullscreen")).toBeNull();

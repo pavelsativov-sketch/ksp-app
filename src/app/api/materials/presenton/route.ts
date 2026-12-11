@@ -4,7 +4,6 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { getPlanById, getSubjectById } from "@/lib/plans-repo";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { buildKspPptx } from "@/lib/export/pptx";
 import { deckSlidesSchema } from "@/lib/materials/deck-types";
 import {
@@ -100,8 +99,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const watermark = await resolveWatermark(auth.user);
-    const fallbackBuffer = await buildKspPptx(plan, { watermark });
+    const fallbackBuffer = await buildKspPptx(plan);
     return new NextResponse(new Uint8Array(fallbackBuffer), {
       status: 200,
       headers: {

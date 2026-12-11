@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { checkRateLimitAsync, clientIpFromHeaders } from "@/lib/rate-limit";
 import {
+  hashStudentToken,
   isWellFormedStudentToken,
   PIN_COOKIE_MAX_AGE_SECONDS,
   PIN_COOKIE_NAME,
@@ -28,8 +29,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   }
 
   const ip = clientIpFromHeaders(await headers());
-  const rl = await checkRateLimitAsync(`perf-my-pin:${ip}`, 10, 15 * 60_000);
-  if (!rl.ok) {
+  // Два лимита: по IP и по самой ссылке — смена IP не даёт перебрать PIN из 4 цифр.
+  const [rl, rlToken] = await Promise.all([
+    checkRateLimitAsync(`perf-my-pin:${ip}`, 10, 15 * 60_000),
+    checkRateLimitAsync(`perf-my-pin-token:${hashStudentToken(token).slice(0, 32)}`, 10, 15 * 60_000),
+  ]);
+  if (!rl.ok || !rlToken.ok) {
     return NextResponse.json({ error: "Слишком много попыток ввода PIN. Попробуйте позже." }, { status: 429 });
   }
 

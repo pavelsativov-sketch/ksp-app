@@ -7,17 +7,44 @@ import { reserveQuotaOrResponse } from "@/lib/billing/quota";
 import { analyzeOutputSafety, guardAiRequest, guardErrorResponse, recordOutputFilteredIncident } from "@/lib/ai/guard";
 import { hardenSystemPrompt } from "@/lib/ai/safety-prompts";
 import { isStudentOnlyUser } from "@/lib/school-permissions";
+import { redactStudentName, restoreStudentName, studentPlaceholder } from "@/lib/school/student-pseudonym";
+import { getLocale } from "@/lib/i18n/server";
+import { log } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120; // каскад провайдеров до 90 с (executeWithFallback)
+
+/** Ошибки на языке интерфейса учителя (cookie locale). */
+const MSG = {
+  ru: {
+    student: "Доступ запрещён: школьные инструменты педагога недоступны роли «Ученик».",
+    rate: "Слишком много запросов. Подождите минуту.",
+    json: "Некорректный запрос.",
+    noTool: "Не указан инструмент.",
+    unknown: "Неизвестный инструмент.",
+    failed: "Не удалось сформировать документ. Попробуйте ещё раз.",
+  },
+  kk: {
+    student: "Қолжетімділік жоқ: педагогтің мектеп құралдары «Оқушы» рөліне ашық емес.",
+    rate: "Сұраныс тым көп. Бір минут күтіңіз.",
+    json: "Сұраныс дұрыс емес.",
+    noTool: "Құрал көрсетілмеген.",
+    unknown: "Белгісіз құрал.",
+    failed: "Құжатты жасау мүмкін болмады. Қайталап көріңіз.",
+  },
+} as const;
+
+async function messages() {
+  return MSG[(await getLocale()) === "kk" ? "kk" : "ru"];
+}
 
 export async function GET(req: Request) {
   const auth = await requireApiAuth();
   if (auth.response) return auth.response;
   if (await isStudentOnlyUser(auth.user.id)) {
     return NextResponse.json(
-      { error: "Доступ запрещён: школьные инструменты педагога недоступны роли «Ученик»." },
+      { error: (await messages()).student },
       { status: 403, headers: { "Cache-Control": "no-store" } },
     );
   }
@@ -56,14 +83,14 @@ export async function POST(req: Request) {
   if (auth.response) return auth.response;
   if (await isStudentOnlyUser(auth.user.id)) {
     return NextResponse.json(
-      { error: "Доступ запрещён: школьные инструменты педагога недоступны роли «Ученик»." },
+      { error: (await messages()).student },
       { status: 403, headers: { "Cache-Control": "no-store" } },
     );
   }
 
   const rl = await checkRateLimitAsync(`school:ai-tools:${auth.user.id}`, 30, 60_000);
   if (!rl.ok) {
-    return NextResponse.json({ error: "Слишком много запросов. Подождите минуту." }, { status: 429 });
+    return NextResponse.json({ error: (await messages()).rate }, { status: 429 });
   }
 
   let body: {
@@ -74,7 +101,7 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Некорректный JSON" }, { status: 400 });
+    return NextResponse.json({ error: (await messages()).json }, { status: 400 });
   }
 
   const { tool } = body;
@@ -83,11 +110,18 @@ export async function POST(req: Request) {
       ? body.params
       : (body as unknown as Record<string, unknown>);
   if (!tool) {
-    return NextResponse.json({ error: "Не указан инструмент" }, { status: 400 });
+    return NextResponse.json({ error: (await messages()).noTool }, { status: 400 });
   }
 
   let systemPrompt = "";
   let userPrompt = "";
+  const lang = params.language === "kz" || params.language === "kk" ? "kz" : "ru";
+  // ФИО ученика к ИИ не отправляется: в промпте метка, имя возвращается в ответ на сервере.
+  const studentName = tool === "characteristic" || tool === "iom" ? String(params.studentName ?? "").trim().slice(0, 200) : "";
+  const studentLabel = studentPlaceholder(lang);
+  const nameInstruction = lang === "kz"
+    ? `\nОқушының аты-жөнінің орнына әрдайым дәл ${studentLabel} белгісін жаз (аты-жөнін ойдан шығарма).`
+    : `\nВместо имени учащегося везде пиши ровно метку ${studentLabel} (не придумывай ФИО).`;
 
   if (tool === "sor-soch") {
     const subject = String(params.subject || "Предмет");
@@ -109,12 +143,12 @@ export async function POST(req: Request) {
 - Вид работы: ${workType}
 - Максимальный балл: ${maxScore}
 ${topic ? `- Тема / разделы: ${topic}` : ""}
-- Исходные баллы учащихся класса (через запятую или список): ${scoresRaw || "18, 15, 20, 14, 12, 19, 16, 11, 20, 17, 13, 8, 15, 17, 16"}
+- Исходные баллы учащихся класса (через запятую или список): ${scoresRaw || "не указаны — дай шаблон анализа без выдуманных цифр, оставив места для данных"}
 
 В отчёте обязательно предоставь:
 1. Статистические показатели:
    - Всего учащихся писали работу
-   - Качество знаний (% учащихся с оценками «4» и «5» / балл >= 65%)
+   - Качество знаний (% учащихся с оценками «4» и «5» / балл >= 70%, т. е. ≥ 7 из 10)
    - Успеваемость (% учащихся без двойки / балл >= 40%)
    - Средний балл
 2. Анализ по уровням мыслительной деятельности:
@@ -162,19 +196,18 @@ ${notes ? `- Фактические наблюдения / замечания / 
 Форматируй в чистый Markdown, готовый к распечатке.`;
 
   } else if (tool === "characteristic") {
-    const studentName = String(params.studentName || "Учащийся");
     const grade = String(params.grade || "7 класс");
     const purpose = String(params.purpose || "Для комиссии ПМПК");
-    const academic = String(params.academic || "Средняя успеваемость");
-    const behavior = String(params.behavior || "Спокойный, дисциплинированный");
-    const social = String(params.social || "В классе общителен, имеет друзей");
+    const academic = String(params.academic || "не указано");
+    const behavior = String(params.behavior || "не указано");
+    const social = String(params.social || "не указано");
     const additional = String(params.additional || "");
 
     systemPrompt = `Ты — квалифицированный педагог-психолог и классный руководитель общеобразовательной школы Казахстана.
 Ты составляешь официальную психолого-педагогическую характеристику на учащегося, полностью соответствующую требованиям районных отделов образования, ПМПК и комиссий по делам несовершеннолетних.`;
 
     userPrompt = `Составь официальную психолого-педагогическую характеристику:
-- ФИО учащегося: ${studentName}
+- ФИО учащегося: ${studentLabel}
 - Класс: ${grade}
 - Цель составления / Куда предоставляется: ${purpose}
 - Учебная деятельность: ${academic}
@@ -192,7 +225,8 @@ ${additional ? `- Дополнительные сведения: ${additional}` 
 7. Внеурочная занятость, интересы, склонности.
 8. Заключение и психолого-педагогические рекомендации для дальнейшей работы.
 
-Стиль изложения — корректный, объективный, научный, доброжелательный.`;
+Стиль изложения — корректный, объективный, научный, доброжелательный.
+Не придумывай факты, которых нет во входных данных: где сведений нет, оставь строку «____» для заполнения учителем.`;
 
   } else if (tool === "homeroom") {
     const topic = String(params.topic || "Безопасность в цифровой среде и профилактика буллинга");
@@ -218,18 +252,17 @@ ${agendaCustom ? `- Дополнительные вопросы: ${agendaCustom}
 Каждый раздел выдели чётким заголовком в Markdown.`;
 
   } else if (tool === "iom") {
-    const studentName = String(params.studentName || "Учащийся");
     const subject = String(params.subject || "Математика");
     const grade = String(params.grade || "6 класс");
     const trackType = String(params.trackType || "Ликвидация пробелов в знаниях (слабоуспевающий)");
-    const gaps = String(params.gaps || "Действия с обыкновенными и десятичными дробями, решение текстовых задач");
+    const gaps = String(params.gaps || "не указаны — оставь места для заполнения учителем");
     const period = String(params.period || "1 месяц (4 недели)");
 
     systemPrompt = `Ты — ведущий педагог-методист по индивидуализации образовательного процесса в школах РК.
 Ты составляешь Индивидуальный образовательный маршрут (ИОМ) учащегося по ликвидации пробелов или развитию одарённости.`;
 
     userPrompt = `Составь подробный Индивидуальный образовательный маршрут (ИОМ):
-- Учащийся: ${studentName}
+- Учащийся: ${studentLabel}
 - Предмет: ${subject}
 - Класс: ${grade}
 - Направленность маршрута: ${trackType}
@@ -248,10 +281,14 @@ ${agendaCustom ? `- Дополнительные вопросы: ${agendaCustom}
 Форматируй в структурированный Markdown.`;
 
   } else {
-    return NextResponse.json({ error: "Неизвестный инструмент" }, { status: 400 });
+    return NextResponse.json({ error: (await messages()).unknown }, { status: 400 });
   }
 
-  const lang = params.language === "kz" || params.language === "kk" ? "kz" : "ru";
+  if (studentName) {
+    userPrompt = redactStudentName(userPrompt, studentName, lang) + nameInstruction;
+  } else if (tool === "characteristic" || tool === "iom") {
+    userPrompt += nameInstruction;
+  }
   const guardLang = lang === "kz" ? "kk" : "ru";
   if (lang === "kz") {
     systemPrompt += "\nМАҢЫЗДЫ ТАЛАП: Бүкіл ресми құжатты тек қана ҚАЗАҚ ТІЛІНДЕ (ресми педагогикалық-іскери стильде) құрастыр.";
@@ -267,7 +304,7 @@ ${agendaCustom ? `- Дополнительные вопросы: ${agendaCustom}
   if (!guard.allowed) return guardErrorResponse(guard);
   if (guard.role === "student") {
     return NextResponse.json(
-      { error: "Доступ запрещён: школьные инструменты педагога недоступны роли «Ученик»." },
+      { error: (await messages()).student },
       { status: 403, headers: { "Cache-Control": "no-store" } },
     );
   }
@@ -300,7 +337,9 @@ ${agendaCustom ? `- Дополнительные вопросы: ${agendaCustom}
         reason: outCheck.reason ?? "filtered",
       });
     }
-    const completion = outCheck.sanitized;
+    const completion = tool === "characteristic" || tool === "iom"
+      ? restoreStudentName(outCheck.sanitized, studentName, lang)
+      : outCheck.sanitized;
     await quota.reservation.finalize(Boolean(completion.trim()));
 
     if (isMongoConfigured() && completion.trim()) {
@@ -329,9 +368,8 @@ ${agendaCustom ? `- Дополнительные вопросы: ${agendaCustom}
     });
   } catch (error) {
     await quota.reservation.finalize(false).catch(() => {});
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Не удалось сгенерировать документ" },
-      { status: 500 },
-    );
+    // Текст ошибки провайдера учителю не показываем: он на английском и может содержать служебные детали.
+    log.error("school ai-tools failed", { userId: auth.user.id, tool, reason: error instanceof Error ? error.message : String(error) });
+    return NextResponse.json({ error: (await messages()).failed }, { status: 500 });
   }
 }

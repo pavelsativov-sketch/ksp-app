@@ -12,8 +12,6 @@ import type { PlanDoc } from "@/lib/plans-repo";
 import type { PlanVersionDoc } from "@/lib/plan-versions";
 import type { TemplateDoc } from "@/lib/templates";
 import type { KitDoc } from "@/lib/kits";
-import type { UserBillingFields } from "@/lib/billing/plans";
-import type { BillingCodeDocument } from "@/lib/billing/redeem";
 import type { PlanReportDoc } from "@/lib/moderation";
 import type { TextbookDoc } from "@/lib/rag/ingest";
 import type { Handout } from "@/lib/handouts/types";
@@ -122,23 +120,6 @@ export function makeKit(ownerId = "a".repeat(24), overrides: Partial<KitDoc> = {
     extra: null,
     created_at: now,
     updated_at: now,
-    ...overrides,
-  };
-}
-
-export function makeUser(overrides: Partial<UserBillingFields> = {}): UserBillingFields {
-  return { plan: "free", plan_expires_at: null, ...overrides };
-}
-
-export function makeBillingCode(overrides: Partial<BillingCodeDocument> = {}): BillingCodeDocument {
-  return {
-    _id: new ObjectId(testId()),
-    codeHash: "a".repeat(64),
-    type: "pro_1m",
-    status: "active",
-    redeemed_by: null,
-    redeemed_at: null,
-    created_at: new Date("2026-09-17T12:00:00.000Z"),
     ...overrides,
   };
 }

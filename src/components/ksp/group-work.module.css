@@ -57,7 +57,7 @@
   position: relative;
   width: 200px;
   padding: 16px 16px 14px;
-  font-family: var(--font-lobster), var(--font-lora), serif;
+  font-family: var(--font-lobster), Georgia, serif;
   font-size: 17px;
   line-height: 1.25;
   color: #2a2a4a;
@@ -130,7 +130,7 @@
   max-width: 420px;
   margin-right: 8px;
   padding: 8px 22px;
-  font-family: var(--font-lobster), var(--font-lora), serif;
+  font-family: var(--font-lobster), Georgia, serif;
   font-size: 19px;
   color: #fff;
   border-radius: 6px;

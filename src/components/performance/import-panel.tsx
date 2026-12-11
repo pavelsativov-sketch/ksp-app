@@ -169,6 +169,7 @@ function ExcelImport({ tr, kk, onDone }: { tr: Tr; kk: boolean; onDone: () => vo
   const [className, setClassName] = useState("");
   const [subject, setSubject] = useState("");
   const [topic, setTopic] = useState("");
+  const [consent, setConsent] = useState(false);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [busy, setBusy] = useState<"check" | "save" | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -183,6 +184,7 @@ function ExcelImport({ tr, kk, onDone }: { tr: Tr; kk: boolean; onDone: () => vo
     form.set("subject", subject);
     form.set("topic", topic);
     form.set("dryRun", String(dryRun));
+    form.set("consent", String(consent));
     try {
       const res = await fetch("/api/performance/import", { method: "POST", body: form });
       const data = await readJson<ImportSummary>(res);
@@ -269,12 +271,28 @@ function ExcelImport({ tr, kk, onDone }: { tr: Tr; kk: boolean; onDone: () => vo
           )}
         </p>
 
+        <label className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-primary"
+            checked={consent}
+            onChange={(e) => setConsent(e.target.checked)}
+            required
+          />
+          <span>
+            {tr(
+              "Я имею право загружать эти данные учеников и использую их только для обучения",
+              "Мен осы оқушылардың деректерін жүктеуге құқылымын және оларды тек оқыту үшін пайдаланамын",
+            )}
+          </span>
+        </label>
+
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={!file || busy !== null} onClick={() => send(true)}>
             {busy === "check" ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
             {tr("Проверить", "Тексеру")}
           </Button>
-          <Button disabled={!file || busy !== null || !summary?.total} onClick={() => send(false)}>
+          <Button disabled={!file || busy !== null || !summary?.total || !consent} onClick={() => send(false)}>
             {busy === "save" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
             {summary?.total ? tr(`Загрузить ${summary.total} записей`, `${summary.total} жазбаны жүктеу`) : tr("Загрузить", "Жүктеу")}
           </Button>
@@ -622,6 +640,19 @@ function ApiKeysCard({ tr }: { tr: Tr }) {
         )}
         <Status text={error} />
         {keys && keys.length === 0 && <p className="text-sm text-muted-foreground">{tr("Ключей пока нет.", "Әзірге кілт жоқ.")}</p>}
+        {keys && keys.length > 1 && (
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(tr("Отозвать все API-ключи? Журналы, которые ими пользуются, перестанут присылать оценки.", "Барлық API-кілттерді кері шақыру керек пе? Оларды қолданатын журналдар бағаларды жібере алмайды.")))
+                void mutate("DELETE", { all: true });
+            }}
+          >
+            <Trash2 /> {tr("Отозвать все API-ключи", "Барлық API-кілттерді кері шақыру")}
+          </Button>
+        )}
         {keys && keys.length > 0 && (
           <ul className="divide-y divide-border rounded-lg border border-border">
             {keys.map((k) => (

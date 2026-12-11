@@ -2,21 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { SceneHandle, SceneName } from "./scenes";
-
-/** Запасной робот, если WebGL недоступен: экран не остаётся с дырой. */
-function RobotFallback({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 120 120" className={className} aria-hidden="true">
-      <circle cx="60" cy="14" r="5" fill="#a98bff" />
-      <rect x="58" y="16" width="4" height="12" fill="#7c4dff" />
-      <rect x="20" y="28" width="80" height="56" rx="26" fill="#fff" stroke="#e3dcff" />
-      <rect x="30" y="40" width="60" height="32" rx="15" fill="#15103c" />
-      <rect x="42" y="49" width="8" height="13" rx="4" fill="#6ff2ff" />
-      <rect x="70" y="49" width="8" height="13" rx="4" fill="#6ff2ff" />
-      <rect x="36" y="88" width="48" height="26" rx="13" fill="#fff" stroke="#e3dcff" />
-    </svg>
-  );
-}
+import { RobotStill } from "./robot-still";
 
 /**
  * Настоящая 3D-сцена. three.js подгружается отдельно, чтобы не утяжелять первый экран;
@@ -96,6 +82,7 @@ export function ThreeStage({ scene, className }: { scene: SceneName; className?:
     };
   }, [scene]);
 
-  if (failed) return <RobotFallback className={className} />;
+  // Запасной робот, если WebGL недоступен: экран не остаётся с дырой.
+  if (failed) return <RobotStill className={className} />;
   return <canvas ref={canvasRef} className={className} aria-hidden="true" />;
 }

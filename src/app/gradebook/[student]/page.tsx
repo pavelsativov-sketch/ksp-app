@@ -3,6 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, BarChart3, Download, TrendingDown, TrendingUp } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getStudentResults } from "@/lib/gradebook";
+import { findStudentPlacement } from "@/lib/performance/repo";
+import { studentRefOf } from "@/lib/performance/student-ref";
+import { studentKeyOf } from "@/lib/performance/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ParentShareCard } from "@/components/gradebook/parent-share-card";
@@ -17,6 +20,12 @@ export default async function StudentGradebookPage({ params }: { params: Promise
   const { student: studentName } = await params;
   // Next 16 уже декодирует params; повторный decodeURIComponent на имени
   // с «%» (напр. «Иванов 50%») кидал бы URIError и ронял страницу.
+  // Карточка ученика объединена с «Умной аналитикой»: если он там есть — туда (id вместо ФИО в URL).
+  const placement = await findStudentPlacement(user.id, studentKeyOf(studentName)).catch(() => null);
+  if (placement) {
+    const q = new URLSearchParams({ class: placement.className, subject: placement.subject });
+    redirect(`/analytics/student/${studentRefOf(user.id, placement.className, studentKeyOf(studentName))}?${q.toString()}`);
+  }
   const { locale, t } = await getDict();
   const g = t.gradebook;
   const student = await getStudentResults(user.id, studentName);
@@ -27,15 +36,15 @@ export default async function StudentGradebookPage({ params }: { params: Promise
   const maxPercentage = 100;
 
   return (
-    <div className="mx-auto max-w-[1100px] space-y-8 px-4 py-12 md:px-6 md:py-16">
+    <div className="mx-auto max-w-[1100px] space-y-8 px-4 py-10 md:px-6 md:py-14">
       <header className="space-y-5 border-b border-border pb-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <p className="editorial-kicker">{g.studentResults}</p>
-            <h1 className="editorial-display mt-3 text-5xl">{student.studentName}</h1>
+            <h1 className="editorial-display mt-3 break-words text-4xl md:text-5xl">{student.studentName}</h1>
             <p className="mt-3 text-sm text-muted-foreground">{g.totalAssignments}: {student.totalAssignments}</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
               <a href={`/api/gradebook/export?student=${encodeURIComponent(studentName)}`}>
                 <Download /> {g.exportCsv}
@@ -90,12 +99,12 @@ export default async function StudentGradebookPage({ params }: { params: Promise
         </CardContent>
       </Card>
 
-      <div className="overflow-x-auto rounded-xl border border-border">
-        <table className="w-full text-left text-sm">
+      {student.assignments.length > 0 && <div className="max-w-full overflow-x-auto rounded-xl border border-border">
+        <table className="w-full min-w-[640px] text-left text-sm">
           <thead><tr className="border-b border-border bg-muted/50"><th className="p-3">{g.assignment}</th><th className="p-3">{g.subject}</th><th className="p-3">{g.grade}</th><th className="p-3">{g.score}</th><th className="p-3">{g.percentage}</th><th className="p-3">{g.attempts}</th><th className="p-3">{g.date}</th></tr></thead>
           <tbody>{student.assignments.map((row, i) => <tr key={`${row.assignmentId}-${i}`} className="border-b border-border last:border-0"><td className="p-3 font-medium">{row.assignmentTitle}</td><td className="p-3 text-muted-foreground">{row.subject ?? "—"}</td><td className="p-3 text-muted-foreground">{row.grade ?? "—"}</td><td className="p-3 font-bold">{row.score} / {row.maxScore}</td><td className={`p-3 font-bold ${scoreTextColor(row.percentage)}`}>{row.percentage}%</td><td className="p-3 text-muted-foreground">{row.attempts}</td><td className="p-3 text-muted-foreground">{formatDateAlmaty(row.date, locale)}</td></tr>)}</tbody>
         </table>
-      </div>
+      </div>}
     </div>
   );
 }

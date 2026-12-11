@@ -6,6 +6,7 @@ import { getDict } from "@/lib/i18n/server";
 import { listRecords } from "@/lib/performance/repo";
 import { filterRecords, studentProfile, trendOf, type RootCause } from "@/lib/performance/engine";
 import { getThresholds } from "@/lib/performance/settings";
+import { resolveStudentRef, studentRefOf } from "@/lib/performance/student-ref";
 import { loadErrorPatterns } from "@/lib/performance/error-patterns";
 import { StudentRecommendations } from "@/components/performance/student-recommendations";
 import { repeatedText } from "@/components/performance/error-patterns";
@@ -31,32 +32,38 @@ function rootCauseText(c: RootCause, isKk: boolean): string {
 export default async function AnalyticsStudentPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<Search> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/analytics");
-  // Кириллический сегмент приходит закодированным (%D0%B0…). В ключе ученика
-  // нет «%» (studentKeyOf оставляет только буквы, цифры и пробелы), так что
-  // декодирование безопасно и для уже раскодированного значения.
+  // Сегмент — непрозрачный id (student-ref.ts). Старые ссылки с ФИО в URL перенаправляем на id.
   const { key: rawKey } = await params;
-  let key = rawKey;
-  try {
-    key = decodeURIComponent(rawKey);
-  } catch {
-    notFound();
-  }
   const sp = await searchParams;
   const { locale } = await getDict();
   const isKk = locale === "kk";
 
-  let className = one(sp.class);
-  let subject = one(sp.subject);
-  let records = className && subject ? await listRecords(user.id, { className, subject }) : [];
-  if (!records.some((r) => r.studentKey === key)) {
-    // Ссылка без класса/предмета (или устаревшая): берём первый класс и предмет, где есть ученик.
-    const all = await listRecords(user.id);
-    const mine = all.find((r) => r.studentKey === key);
-    if (!mine) notFound();
-    className = mine.className;
-    subject = mine.subject;
-    records = filterRecords(all, { className, subject });
+  const wantClass = one(sp.class);
+  const wantSubject = one(sp.subject);
+  let pool = wantClass ? await listRecords(user.id, { className: wantClass }) : [];
+  let found = resolveStudentRef(user.id, pool, rawKey);
+  if (!found) {
+    pool = await listRecords(user.id);
+    found = resolveStudentRef(user.id, pool, rawKey);
   }
+  if (!found) {
+    let legacyKey = rawKey;
+    try {
+      legacyKey = decodeURIComponent(rawKey);
+    } catch {
+      notFound();
+    }
+    const legacy = pool.find((r) => r.studentKey === legacyKey && (!wantClass || r.className === wantClass)) ?? pool.find((r) => r.studentKey === legacyKey);
+    if (!legacy) notFound();
+    const q = new URLSearchParams({ class: legacy.className, ...(wantSubject ? { subject: wantSubject } : {}) });
+    redirect(`/analytics/student/${studentRefOf(user.id, legacy.className, legacy.studentKey)}?${q.toString()}`);
+  }
+  const key = found.studentKey;
+  const className = found.className;
+  const ref = rawKey;
+  const own = pool.filter((r) => r.className === className && r.studentKey === key);
+  const subject = own.some((r) => r.subject === wantSubject) ? wantSubject : own[0]?.subject;
+  const records = filterRecords(pool, { className, subject });
   const th = await getThresholds(user.id);
   const profile = studentProfile(records, key, th);
   if (!profile || !className || !subject) notFound();
@@ -87,7 +94,7 @@ export default async function AnalyticsStudentPage({ params, searchParams }: { p
       {/* Кнопки вне <header>: общий стиль шапки (app-shell.module.css) красит span в белый. */}
       <div className="flex flex-wrap items-start gap-2">
         <StudentLinkButton className={className} studentKey={key} studentName={profile.studentName} />
-        <ExportButtons className={className} subject={subject} studentKey={key} />
+        <ExportButtons className={className} subject={subject} studentRef={ref} />
       </div>
 
       <Section title={isKk ? "Динамика: оқушы мен сынып" : "Динамика: ученик и класс"} hint={trendSummary(profile.trend.points, profile.trend.slopePerWeek, isKk)}>

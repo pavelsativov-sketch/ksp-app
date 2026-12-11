@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getAdminUserDetail, type AdminUserDetail } from "@/lib/admin/users";
 import { adminMetadata, adminPageError } from "@/lib/admin/page-guard";
-import { BonusForm, SubscriptionForm, UserEmergencyActions } from "@/components/admin/user-actions";
+import { UserEmergencyActions } from "@/components/admin/user-actions";
+import { Reset2faButton } from "@/components/admin/reset-2fa-button";
 import s from "@/components/admin/admin.module.css";
 
 export const dynamic = "force-dynamic";
@@ -10,21 +11,18 @@ export const generateMetadata = adminMetadata("Пользователь — Mekt
 
 const date = (value: string | null) => value ? new Date(value).toLocaleString("ru-RU", { timeZone: "Asia/Almaty" }) : "—";
 const ACTIONS: Record<string, string> = {
-  grant_tokens: "Бонус КСП",
-  set_subscription: "Подписка",
-  grant_pro: "Выдача Pro",
   password_reset_link: "Ссылка сброса пароля",
   revoke_sessions: "Сброс сессий",
   revoke_api_keys: "Отзыв API-ключей",
   revoke_student_links: "Закрытие ссылок учеников",
   emergency_switch: "Аварийный рубильник",
+  reset_2fa: "Сброс 2FA",
 };
 
-function Usage({ label, used, limit }: { label: string; used: number; limit: number | null }) {
+function Usage({ label, used }: { label: string; used: number }) {
   return <div className={s.card}>
     <p className={s.cardLabel}>{label}</p>
-    <p className={s.cardValue}>{used} <span className="text-base font-semibold text-muted-foreground">/ {limit ?? "∞"}</span></p>
-    {limit !== null && <div className={s.meter}><span style={{ width: `${Math.min(100, limit ? (used / limit) * 100 : 100)}%` }} /></div>}
+    <p className={s.cardValue}>{used}</p>
   </div>;
 }
 
@@ -50,29 +48,17 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
     </header>
 
     <section aria-label="Расход в текущем месяце" className={s.cards}>
-      <div className={s.card}><p className={s.cardLabel}>Тариф</p><p className={s.cardValue}>{user.plan === "pro" ? "Pro" : "Free"}</p>
-        <p className={s.cardHint}>{user.plan === "pro" ? (user.expiresAt ? `до ${date(user.expiresAt)}` : "бессрочно") : user.storedPlan === "pro" ? `истёк ${date(user.expiresAt)}` : "без подписки"}</p></div>
-      <Usage label="КСП в месяце" used={user.usage.generations.used} limit={user.usage.generations.limit} />
-      <Usage label="AI-операции" used={user.usage.assist.used} limit={user.usage.assist.limit} />
-      <Usage label="Изображения" used={user.usage.images.used} limit={user.usage.images.limit} />
-      <div className={s.card}><p className={s.cardLabel}>Бонус КСП</p><p className={s.cardValue}>+{user.bonusPermanent + user.bonusThisMonth}</p>
-        <p className={s.cardHint}>ежемесячно {user.bonusPermanent}, в этом месяце {user.bonusThisMonth}</p></div>
+      <Usage label="КСП в месяце" used={user.usage.generations} />
+      <Usage label="AI-операции" used={user.usage.assist} />
+      <Usage label="Изображения" used={user.usage.images} />
       <div className={s.card}><p className={s.cardLabel}>Планов всего</p><p className={s.cardValue}>{user.plansCount}</p></div>
-    </section>
-
-    <section className="grid gap-4 lg:grid-cols-2">
-      <div className={s.panel}><h2 className={s.panelTitle}>Выдать КСП</h2>
-        <p className={s.muted}>Бонус прибавляется к месячному лимиту КСП. На Pro лимита нет — бонус начнёт действовать после окончания подписки.</p>
-        <BonusForm userId={user.id} email={user.email} /></div>
-      <div className={s.panel}><h2 className={s.panelTitle}>Подписка</h2>
-        <p className={s.muted}>Продление считается от текущего окончания Pro, как при активации кода. Все изменения пишутся в журнал.</p>
-        <SubscriptionForm userId={user.id} email={user.email} isPro={user.plan === "pro"} /></div>
     </section>
 
     <section className={s.panel}>
       <h2 className={s.panelTitle}>Аварийная безопасность аккаунта</h2>
       <p className={s.muted}>При подозрении на компрометацию аккаунта, ключа журнала или ссылок учеников: действия срабатывают немедленно и пишутся в журнал безопасности.</p>
       <UserEmergencyActions userId={user.id} email={user.email} />
+      <div className="mt-3"><Reset2faButton userId={user.id} email={user.email} /></div>
     </section>
 
     <section className="grid gap-4 lg:grid-cols-2">

@@ -7,7 +7,7 @@ vi.mock("@/lib/agents/browser-autologin", () => ({
   saveCredentials: save,
   deleteCredentials: vi.fn(),
   listCredentialDomains: vi.fn(),
-  KNOWN_LOGIN_SITES: {},
+  KNOWN_LOGIN_SITES: { "bilimclass.kz": { name: "BilimClass" } },
 }));
 
 import { POST } from "@/app/api/agents/browser-credentials/route";
@@ -35,6 +35,9 @@ describe("POST /api/agents/browser-credentials", () => {
     [{ domain: "a.kz", username: "u", password: "p".repeat(1025) }],
     [{ domain: `${"d".repeat(254)}`, username: "u", password: "p" }],
     [null],
+    // Только сайты, куда умеет входить автовход.
+    [{ domain: "evil.example", username: "u", password: "p" }],
+    [{ domain: "constructor", username: "u", password: "p" }],
   ])("400 на некорректное тело %j", async (body) => {
     const res = await post(body);
     expect(res.status).toBe(400);

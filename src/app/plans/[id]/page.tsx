@@ -9,11 +9,7 @@ import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/ca
 import { PlanView } from "@/components/ksp/plan-view";
 import { PrintButton } from "@/components/ksp/print-button";
 import { ClonePlanButton } from "@/components/ksp/clone-plan-button";
-import { CrosswordButton, MemosButton, WorksheetButton } from "@/components/ksp/handouts-button";
-import { GroupWorkButton } from "@/components/ksp/group-work";
 import { KitPanel } from "@/components/ksp/kit-panel";
-import { InteractiveButton, TeacherSpeechButton } from "@/components/ksp/materials-buttons";
-import { KtpBuilder } from "@/components/ksp/ktp-builder";
 import { LikeButton } from "@/components/ksp/like-button";
 import { ReportPlanButton } from "@/components/ksp/report-plan-button";
 import { DeletePlanButton } from "@/components/ksp/delete-plan-button";
@@ -22,8 +18,7 @@ import { AssignHomeworkButton } from "@/components/assignments/assign-homework-b
 import { QualityGate } from "@/components/ksp/quality-gate";
 import { QrCard } from "@/components/ksp/qr-card";
 import { SaveTemplateButton } from "@/components/templates/save-template-button";
-import { CommentsSection } from "@/components/ksp/comments-section";
-import { ReviewSection } from "@/components/ksp/review-section";
+import { PlanFeedback } from "@/components/ksp/plan-feedback";
 import { SchoolApprovalPanel } from "@/components/school/school-approval-panel";
 import { schoolApprovalCopy } from "@/lib/school-approval-copy";
 import { getActiveSchool } from "@/lib/school/active";
@@ -36,7 +31,9 @@ import { getComments, getReviews, getUserNames, toPublicComment, toPublicReview 
 import type { PublicComment, PublicReview } from "@/lib/comments";
 import { log } from "@/lib/logger";
 import type { LessonPlanRow } from "@/lib/types/ksp";
-import { Archive, ClipboardCheck, Clock, Download, Edit, FileSpreadsheet, Gamepad2, Grid3x3, History as HistoryIcon, Layers, MessageSquareText, PlusCircle, Presentation, Printer, Radio, ScrollText, Users } from "lucide-react";
+import { PlanActionsMenu, PlanMenuGroup } from "@/components/ksp/plan-actions-menu";
+import { fill } from "@/lib/i18n/dictionaries";
+import { Archive, CalendarDays, ClipboardCheck, Clock, Download, Edit, FileText, History as HistoryIcon, Languages, MoreHorizontal, Presentation, Printer } from "lucide-react";
 import { ThreeStage } from "@/components/three/three-stage";
 import l from "@/components/app/lesson.module.css";
 
@@ -61,14 +58,10 @@ function hasTasks(plan: LessonPlanRow): boolean {
 
 export default async function PlanViewPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ material?: string }>;
 }) {
   const { id } = await params;
-  // ?material=1 приходит с плитки на главной: раскрываем блок, чтобы #material-… было видно.
-  const { material } = await searchParams;
   const user = await getCurrentUser();
   // Mongo из Казахстанских сетей отвечает медленно и иногда падает целиком.
   // Раньше это давало 500 на весь экран; теперь — понятное сообщение с
@@ -81,14 +74,13 @@ export default async function PlanViewPage({
       id,
       error: error instanceof Error ? error.message : String(error),
     });
+    const { t: errT } = await getDict();
     return (
       <div className="mx-auto max-w-3xl px-4 py-16">
         <Card>
           <CardHeader>
-            <CardTitle className="editorial-display text-3xl">База данных недоступна</CardTitle>
-            <CardDescription>
-              Не удалось связаться с архивом планов. Проверьте соединение и обновите страницу через минуту.
-            </CardDescription>
+            <CardTitle className="editorial-display text-3xl">{errT.lessonPlan.page.dbDownTitle}</CardTitle>
+            <CardDescription>{errT.lessonPlan.page.dbDownText}</CardDescription>
           </CardHeader>
         </Card>
       </div>
@@ -169,8 +161,6 @@ export default async function PlanViewPage({
       return [];
     }
   };
-  const canUseKtp = true;
-  const printWatermark = false;
 
   const [subjectName, approval, likeState, comments, reviews, linkedClass] = await Promise.all([
     loadSubjectName(),
@@ -180,16 +170,12 @@ export default async function PlanViewPage({
     loadReviews(),
     isOwner && user && plan.class_id ? getClassById(user.id, plan.class_id).catch(() => null) : Promise.resolve(null),
   ]);
-  void printWatermark;
   const { approvalSchool, dict } = approval;
   const approvalClassNames = approval.classNames;
   const approvalLocale = dict.locale;
   const approvalCopy = schoolApprovalCopy[approvalLocale];
+  const p = dict.t.lessonPlan.page;
   const { likes, liked } = likeState;
-  const reviewCount = reviews.length;
-  const reviewAverage = reviewCount > 0
-    ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviewCount) * 10) / 10
-    : 0;
 
   const allTasks = [
     ...(plan.content?.stages?.beginning?.tasks || []),
@@ -200,11 +186,11 @@ export default async function PlanViewPage({
   const classRosterBadge = linkedClass
     ? [
         linkedClass.name,
-        linkedClass.studentsCount !== null ? `${linkedClass.studentsCount} уч.` : null,
+        linkedClass.studentsCount !== null ? fill(p.studentsShort, { n: linkedClass.studentsCount }) : null,
         linkedClass.boysCount !== null || linkedClass.girlsCount !== null
-          ? `М ${linkedClass.boysCount ?? "—"} / Д ${linkedClass.girlsCount ?? "—"}`
+          ? fill(p.boysGirls, { boys: linkedClass.boysCount ?? "—", girls: linkedClass.girlsCount ?? "—" })
           : null,
-        linkedClass.subgroups.length > 0 ? `${linkedClass.subgroups.length} подгр.` : null,
+        linkedClass.subgroups.length > 0 ? fill(p.subgroupsShort, { n: linkedClass.subgroups.length }) : null,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -216,78 +202,95 @@ export default async function PlanViewPage({
     journalQuickParams.set("date", plan.content.header.date);
   }
   const journalHref = journalQuickParams.size > 0 ? `/gradebook?${journalQuickParams.toString()}` : "/gradebook";
+  const topic = plan.content?.topic || plan.title;
+  const footer = plan.content.header.school || plan.content.header.teacherName || undefined;
+  const canReport = Boolean(user) && !isOwner && plan.visibility === "public";
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-5 px-4 py-4 md:px-6">
       <header className={`${l.banner} no-print`}>
         <div className={l.bannerCopy}>
-          <p className={l.bannerMeta}>{[subjectName, classRosterBadge || `${plan.grade} класс`].filter(Boolean).join(" · ")}</p>
-          <h1 className={l.bannerTitle}>{plan.content?.topic || plan.title}</h1>
+          <p className={l.bannerMeta}>{[subjectName, classRosterBadge || fill(p.gradeLabel, { grade: plan.grade })].filter(Boolean).join(" · ")}</p>
+          <h1 className={l.bannerTitle}>{topic}</h1>
+          {/* Одно главное действие, правка и два меню: каждый пункт встречается на странице один раз. */}
           <div className={l.bannerActions}>
-            <Button asChild>
+            <Button asChild className={l.primaryAction}>
               <Link href={`/plans/${plan.id}/timer`}>
-                <Clock /> {approvalLocale === "kk" ? "Сабақ өткізу (Таймер)" : "Провести урок (Таймер)"}
+                <Clock /> {p.teach}
               </Link>
             </Button>
             {isOwner && (
               <Button asChild variant="outline">
-                <Link href={journalHref}>
-                  <ClipboardCheck /> {approvalLocale === "kk" ? "Қатысу және бағалар" : "Отметка и оценки"}
-                </Link>
-              </Button>
-            )}
-            {isOwner && (
-              <AssignHomeworkButton
-                planId={plan.id}
-                planTitle={plan.title}
-                subject={subjectName}
-                grade={plan.grade}
-                planTasks={allTasks.map((t, i) => ({
-                  ref: `${plan.id}:${i}`,
-                  question: t.question,
-                  type: t.type,
-                  points: t.points,
-                  from: plan.title,
-                }))}
-              />
-            )}
-            {isOwner && hasTasks(plan) && (
-              <Button asChild variant="outline">
-                <a href={`/api/offline/export?planId=${plan.id}`} download>
-                  <Download /> {approvalLocale === "kk" ? "Офлайн тест (.html)" : "Офлайн-тест (.html)"}
-                </a>
-              </Button>
-            )}
-            <Button asChild variant="outline">
-              <a href={`/api/export/zip/${plan.id}`}>
-                <Archive /> {approvalLocale === "kk" ? "Толық жинақ (.zip)" : "Весь комплект (.zip)"}
-              </a>
-            </Button>
-            {isOwner && (
-              <BilimclassPushButton
-                planId={plan.id}
-                topic={plan.content?.topic || plan.title}
-                subjectName={subjectName}
-                grade={plan.grade}
-                classLabel={classLabelForLesson || undefined}
-                date={plan.content?.header?.date}
-                learningObjectives={handoutKspContext?.learningObjectives ?? []}
-                homework={plan.content?.stages?.end?.homework}
-                schoolId={approvalSchool?._id ? approvalSchool._id.toString() : null}
-                language={plan.language}
-              />
-            )}
-            <Button asChild variant="outline">
-              <a href={`/api/export/docx/${plan.id}`}><Download /> Word</a>
-            </Button>
-            {isOwner && (
-              <Button asChild variant="outline">
                 <Link href={`/plans/${plan.id}/edit`}>
-                  <Edit /> {approvalLocale === "kk" ? "Толық редактор" : "Редактировать"}
+                  <Edit /> {p.edit}
                 </Link>
               </Button>
             )}
-            <PrintButton><Printer /> PDF</PrintButton>
+            <PlanActionsMenu label={p.download} icon={<Download aria-hidden="true" />}>
+              <PlanMenuGroup>
+                <a href={`/api/export/docx/${plan.id}`}><FileText aria-hidden="true" /> {p.word}</a>
+                <PrintButton><Printer aria-hidden="true" /> {p.print}</PrintButton>
+                {/* Конструктор — единственный путь к PowerPoint у автора; гостю доступен готовый файл. */}
+                {isOwner
+                  ? <Link href={`/plans/${plan.id}/presentation`}><Presentation aria-hidden="true" /> {p.pptxBuilder}</Link>
+                  : <a href={`/api/export/pptx/${plan.id}`}><Presentation aria-hidden="true" /> {p.pptx}</a>}
+                <a href={`/api/export/zip/${plan.id}`}><Archive aria-hidden="true" /> {p.zip}</a>
+                {isOwner && hasTasks(plan) && (
+                  <a href={`/api/offline/export?planId=${plan.id}`} download><Download aria-hidden="true" /> {p.offlineTest}</a>
+                )}
+              </PlanMenuGroup>
+            </PlanActionsMenu>
+            {(isOwner || user) && (
+              <PlanActionsMenu label={p.more} icon={<MoreHorizontal aria-hidden="true" />}>
+                {isOwner && (
+                  <PlanMenuGroup>
+                    <Link href={journalHref}><ClipboardCheck aria-hidden="true" /> {p.journal}</Link>
+                    <AssignHomeworkButton
+                      planId={plan.id}
+                      planTitle={plan.title}
+                      subject={subjectName}
+                      grade={plan.grade}
+                      planTasks={allTasks.map((t, i) => ({
+                        ref: `${plan.id}:${i}`,
+                        question: t.question,
+                        type: t.type,
+                        points: t.points,
+                        from: plan.title,
+                      }))}
+                    />
+                  </PlanMenuGroup>
+                )}
+                <PlanMenuGroup>
+                  {isOwner && <SaveTemplateButton plan={plan} />}
+                  {isOwner && <Link href={`/plans/${plan.id}/history`}><HistoryIcon aria-hidden="true" /> {p.history}</Link>}
+                  {isOwner && <Link href={`/plans/${plan.id}/edit?tab=goals`}><Languages aria-hidden="true" /> {p.translate}</Link>}
+                  {isOwner && <ClonePlanButton planId={plan.id} />}
+                  {canReport && <ReportPlanButton planId={plan.id} />}
+                </PlanMenuGroup>
+                {isOwner && (
+                  <PlanMenuGroup>
+                    <BilimclassPushButton
+                      planId={plan.id}
+                      topic={topic}
+                      subjectName={subjectName}
+                      grade={plan.grade}
+                      classLabel={classLabelForLesson || undefined}
+                      date={plan.content?.header?.date}
+                      learningObjectives={handoutKspContext?.learningObjectives ?? []}
+                      homework={plan.content?.stages?.end?.homework}
+                      schoolId={approvalSchool?._id ? approvalSchool._id.toString() : null}
+                      language={plan.language}
+                    />
+                  </PlanMenuGroup>
+                )}
+                {isOwner && (
+                  <PlanMenuGroup danger>
+                    <DeletePlanButton planId={plan.id} />
+                  </PlanMenuGroup>
+                )}
+              </PlanActionsMenu>
+            )}
+            {user && !isOwner && <ClonePlanButton planId={plan.id} take />}
             <LikeButton planId={plan.id} initialLikes={likes} initiallyLiked={liked} canLike={Boolean(user) && !isOwner} />
           </div>
         </div>
@@ -295,102 +298,54 @@ export default async function PlanViewPage({
       </header>
 
       <section id="materials" aria-labelledby="materials-title" className={`${l.section} no-print`}>
-        <h2 id="materials-title" className={l.sectionTitle}>
-          {approvalLocale === "kk" ? "Сабақ материалдары мен жинағы" : "Материалы и комплект урока"}
-        </h2>
+        <h2 id="materials-title" className={l.sectionTitle}>{p.materialsTitle}</h2>
         {isOwner && plan.content ? (
           <KitPanel
             kit={plan.content.kit}
-            ctx={{ planId: plan.id, topic: plan.content.topic || plan.title, subject: subjectName, grade: plan.grade, language: plan.language, kspContext: handoutKspContext ?? undefined, values: plan.content.values }}
-            footer={plan.content.header.school || plan.content.header.teacherName || undefined}
+            ctx={{ planId: plan.id, topic, subject: subjectName, grade: plan.grade, language: plan.language, kspContext: handoutKspContext ?? undefined, values: plan.content.values }}
+            footer={footer}
+            hasTasks={hasTasks(plan)}
           />
-        ) : null}
-        <details
-          className={l.more}
-          open={Boolean(material) || !isOwner || (plan.content?.kit?.slots?.length ?? 0) === 0}
-        >
-          <summary className="inline-flex cursor-pointer items-center gap-2 font-medium">
-            <PlusCircle className="size-4 text-primary" />
-            {approvalLocale === "kk"
-              ? "Қосымша материал жасау немесе баптау (жұмыс парағы, карточкалар, презентация, сөзжұмбақ)"
-              : "Создать или настроить отдельный материал (рабочий лист, карточки, презентация, кроссворд, интерактив)"}
-          </summary>
-          <div className={`${l.moreBody} pt-3`}>
-            <div className={l.tiles}>
-              <div id="material-interactive" className={l.tile} data-tone="violet"><Gamepad2 aria-hidden="true" className={l.tileIcon} /><b>Интерактив</b><p>Live-квиз, пропуски, пары, порядок: выберите формат.</p>
-                {isOwner ? <InteractiveButton planId={plan.id} /> : <p className={l.note}>Доступен автору плана.</p>}
-                {isOwner && hasTasks(plan) && (
-                  <div className={l.tileRow}>
-                    <Button asChild variant="outline"><Link href={`/quiz/host/${plan.id}`}><Radio /> Live-квиз</Link></Button>
-                    <Button asChild variant="outline"><a href={`/api/offline/export?planId=${plan.id}`} download><Download /> HTML</a></Button>
-                  </div>
-                )}
-              </div>
-              <div id="material-worksheet" className={l.tile} data-tone="blue"><FileSpreadsheet aria-hidden="true" className={l.tileIcon} /><b>Рабочий лист</b><p>Красочный лист A4 (+ версия ООП): печать, PDF или Word.</p>
-                <WorksheetButton planId={plan.id} topic={plan.content?.topic || plan.title} subject={subjectName} grade={plan.grade} language={plan.language} kspContext={handoutKspContext} footer={plan.content.header.school || plan.content.header.teacherName || undefined} />
-              </div>
-              <div className={l.tile} data-tone="violet"><Users aria-hidden="true" className={l.tileIcon} /><b>Групповая работа</b><p>Карточки для групп или пар: ситуация, пять заданий, схема и ценность урока.</p>
-                <GroupWorkButton planId={plan.id} topic={plan.content?.topic || plan.title} subject={subjectName} grade={plan.grade} language={plan.language} learningObjectives={handoutKspContext?.learningObjectives} values={plan.content?.values} />
-              </div>
-              <div id="material-speech" className={l.tile} data-tone="peach"><MessageSquareText aria-hidden="true" className={l.tileIcon} /><b>Слова педагога</b><p>Живая речь учителя по этапам, в Word.</p>
-                {user ? <TeacherSpeechButton planId={plan.id} /> : <Button asChild variant="outline"><a href={`/api/export/teacher-script/${plan.id}`}><ScrollText /> Слова педагога</a></Button>}
-              </div>
-              <div id="material-crossword" className={l.tile} data-tone="green"><Grid3x3 aria-hidden="true" className={l.tileIcon} /><b>Кроссворд</b><p>Из терминов этой темы.</p>
-                <CrosswordButton planId={plan.id} topic={plan.content?.topic || plan.title} subject={subjectName} grade={plan.grade} language={plan.language} kspContext={handoutKspContext} />
-              </div>
-              <div className={l.tile} data-tone="pink"><Layers aria-hidden="true" className={l.tileIcon} /><b>Карточки в тетрадь</b><p>Печатаются, вырезаются и вклеиваются в тетрадь.</p>
-                <MemosButton planId={plan.id} topic={plan.content?.topic || plan.title} subject={subjectName} grade={plan.grade} language={plan.language} kspContext={handoutKspContext} footer={plan.content.header.school || plan.content.header.teacherName || undefined} />
-              </div>
-              <div id="material-deck" className={l.tile} data-tone="gray"><Presentation aria-hidden="true" className={l.tileIcon} /><b>Презентация</b><p>ИИ разбирает КСП, вы правите слайды, на выходе PowerPoint с анимацией.</p>
-                <div className={l.tileRow}>
-                  {isOwner
-                    ? <Button asChild variant="outline"><Link href={`/plans/${plan.id}/presentation`}><Presentation /> Конструктор</Link></Button>
-                    : <Button asChild variant="outline"><a href={`/api/export/pptx/${plan.id}`}><Presentation /> PowerPoint</a></Button>}
-                  <Button asChild variant="outline"><a href={`/api/export/zip/${plan.id}`}><Archive /> ZIP</a></Button>
-                </div>
-              </div>
+        ) : (
+          // Все материалы урока живут в KitPanel у автора; чужой план сначала берут себе.
+          <p className={l.note}>{p.authorOnly}</p>
+        )}
+        {/* КТП живёт в долгосрочных планах: отдельный конструктор здесь давал второй, несвязанный КТП. */}
+        {isOwner && (
+          <div className={l.ktp}>
+            <CalendarDays aria-hidden="true" className={l.ktpIcon} />
+            <div className={l.ktpCopy}>
+              <b>{p.ktpTitle}</b>
+              <p>{p.ktpText}</p>
             </div>
+            <Button asChild variant="outline"><Link href="/longterm">{p.ktpCta}</Link></Button>
           </div>
-        </details>
-        {isOwner && <KtpBuilder planId={plan.id} topic={plan.content.topic || plan.title} isPro={canUseKtp} grade={plan.grade} subjectId={plan.subject_id} language={plan.language} />}
+        )}
       </section>
 
-      <details className={`${l.more} no-print`}>
-        <summary>Ещё по уроку: проверка качества, согласование, история</summary>
-        <div className={l.moreBody}>
-          <div className={l.tileRow}>
-            {isOwner && <Button asChild variant="outline"><Link href={`/plans/${plan.id}/history`}><HistoryIcon /> История</Link></Button>}
-            {user && <ClonePlanButton planId={plan.id} />}
-            {isOwner && <SaveTemplateButton plan={plan} />}
-            {user && !isOwner && plan.visibility === "public" && <ReportPlanButton planId={plan.id} />}
+      {isOwner && (
+        <details className={`${l.more} no-print`}>
+          <summary>{p.qualityTitle}</summary>
+          <div className={l.moreBody}>
+            <QualityGate content={plan.content} planId={plan.id} language={plan.language} />
+            {approvalSchool?._id ? (
+              <SchoolApprovalPanel schoolId={approvalSchool._id.toString()} planId={plan.id} currentUpdatedAt={plan.updated_at} locale={approvalLocale} mode="owner" availableClasses={approvalClassNames} initialClassName={plan.content.header.grade} />
+            ) : (
+              <Card><CardHeader><CardTitle>{approvalCopy.queueTitle}</CardTitle><CardDescription>{approvalCopy.noSchool} <Link className="underline" href="/school">{approvalCopy.open}</Link></CardDescription></CardHeader></Card>
+            )}
+            {!plan.moderationHidden && <div className="max-w-xs"><QrCard url={`${siteUrl}/plans/${plan.id}`} title={plan.title} /></div>}
           </div>
-          {isOwner && <QualityGate content={plan.content} planId={plan.id} language={plan.language} />}
-          {isOwner && (approvalSchool?._id ? (
-            <SchoolApprovalPanel schoolId={approvalSchool._id.toString()} planId={plan.id} currentUpdatedAt={plan.updated_at} locale={approvalLocale} mode="owner" availableClasses={approvalClassNames} initialClassName={plan.content.header.grade} />
-          ) : (
-            <Card><CardHeader><CardTitle>{approvalCopy.queueTitle}</CardTitle><CardDescription>{approvalCopy.noSchool} <Link className="underline" href="/school">{approvalCopy.open}</Link></CardDescription></CardHeader></Card>
-          ))}
-          {isOwner && !plan.moderationHidden && <div className="max-w-xs"><QrCard url={`${siteUrl}/plans/${plan.id}`} title={plan.title} /></div>}
-          {isOwner && <div className={l.danger}><DeletePlanButton planId={plan.id} /></div>}
-        </div>
-      </details>
+        </details>
+      )}
       {plan.moderationHidden && (
         <p role="alert" className="rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-warning no-print">
-          План скрыт модерацией и не виден другим пользователям. {isOwner && "Проверьте содержание и смените видимость после исправлений — скрытие снимет администратор."}
+          {p.hiddenByModeration} {isOwner && p.hiddenOwnerHint}
         </p>
       )}
       <PlanView plan={plan} editable={isOwner} subjectName={subjectName} />
       {user && (
-        <div className="space-y-6 no-print">
-          <CommentsSection planId={plan.id} initialComments={comments} isOwner={isOwner} />
-          <ReviewSection
-            planId={plan.id}
-            initialReviews={reviews}
-            initialAverage={reviewAverage}
-            initialCount={reviewCount}
-            isOwner={isOwner}
-            canReview={Boolean(user) && !isOwner}
-          />
+        <div className="no-print">
+          <PlanFeedback planId={plan.id} initialComments={comments} initialReviews={reviews} canReview={!isOwner} />
         </div>
       )}
     </div>

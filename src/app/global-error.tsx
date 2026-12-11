@@ -1,12 +1,34 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 
-export default function GlobalError({ unstable_retry, reset }: {
+/** Отправляет сбой в /api/client-error (лимит по IP, без персональных данных — см. route). */
+function reportClientError(error: Error & { digest?: string }) {
+  try {
+    const body = JSON.stringify({
+      message: `${error.name}: ${error.message}`.slice(0, 2000),
+      digest: error.digest,
+      path: window.location.pathname,
+    });
+    const blob = new Blob([body], { type: "application/json" });
+    if (!navigator.sendBeacon?.("/api/client-error", blob)) {
+      void fetch("/api/client-error", { method: "POST", body, headers: { "Content-Type": "application/json" }, keepalive: true }).catch(() => undefined);
+    }
+  } catch {
+    // Мониторинг не должен ломать экран ошибки.
+  }
+}
+
+export default function GlobalError({ error, unstable_retry, reset }: {
   error: Error & { digest?: string };
   unstable_retry?: () => void;
   reset: () => void;
 }) {
+  useEffect(() => {
+    reportClientError(error);
+  }, [error]);
+
   return <html lang="ru"><body style={{ margin: 0, background: "#f8fbff", color: "#172447", fontFamily: "Arial, sans-serif" }}>
     <title>Временная ошибка — Mekty</title>
     <main role="alert" style={{ maxWidth: 600, margin: "12vh auto", padding: 24, textAlign: "center" }}>

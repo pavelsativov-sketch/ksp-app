@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getDict } from "@/lib/i18n/server";
 import { listFacets, listRecords, listSchoolRecords } from "@/lib/performance/repo";
-import { journalHasNewGrades, syncJournalForOwner } from "@/lib/performance/from-journal";
+import { journalHasNewGrades } from "@/lib/performance/from-journal";
+import { studentRefMap } from "@/lib/performance/student-ref";
+import { JournalSyncBanner } from "@/components/performance/journal-sync-banner";
 import { attentionList, classSummary, masteryByStudent, miniGroups, topicRanking } from "@/lib/performance/engine";
 import { adviceFor, buildStudentView } from "@/lib/performance/student-view";
 import { getPerformanceSettings, thresholdsOf } from "@/lib/performance/settings";
@@ -112,13 +114,15 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     );
   }
 
-  // «Единая база»: новые оценки из журнала Mekty подтягиваются сами, без повторного ввода.
-  try {
-    if (await journalHasNewGrades(user.id)) await syncJournalForOwner(user.id);
-  } catch (error) {
-    console.error("[analytics] journal sync failed:", error instanceof Error ? error.message : error);
-  }
-  const facets = await listFacets(user.id);
+  // «Единая база»: рендер только проверяет, есть ли новые оценки; пересборка — по кнопке (POST).
+  const [facets, journalChanged] = await Promise.all([
+    listFacets(user.id),
+    journalHasNewGrades(user.id).catch((error) => {
+      console.error("[analytics] journal check failed:", error instanceof Error ? error.message : error);
+      return false;
+    }),
+  ]);
+  const syncBanner = journalChanged ? <JournalSyncBanner isKk={isKk} /> : null;
 
   const header = (
     <header className="flex flex-wrap items-end justify-between gap-3">
@@ -137,6 +141,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     return (
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 md:px-6">
         {header}
+        {syncBanner}
         <Section title={isKk ? "Әзірге деректер жоқ" : "Данных пока нет"}>
           <p className="max-w-2xl text-sm text-muted-foreground">
             {isKk
@@ -170,11 +175,14 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     ? await loadErrorPatterns(user.id, className, subject, new Set(students.map((s) => s.studentKey)))
     : { common: [], repeated: [] };
   const studentQuery = `?${new URLSearchParams({ class: className, subject }).toString()}`;
+  // В URL — непрозрачный id ученика, не ФИО.
+  const refs = studentRefMap(user.id, className, students.map((s) => s.studentKey));
   const struggling = ranking.filter((t) => t.shareBelowGap >= 50).length;
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 md:px-6">
       {header}
+      {syncBanner}
       <div className="flex flex-wrap items-end justify-between gap-3 rounded-card border border-border bg-surface p-4 shadow-card">
         <AnalyticsFilters facets={facets} className={className} subject={subject} from={from} to={to} isKk={isKk} />
         <ExportButtons className={className} subject={subject} />
@@ -206,7 +214,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
               title={isKk ? "Назар аударуды қажет етеді" : "Требует внимания"}
               hint={isKk ? `тек фактілер: төмендеу, ${th.gap}%-дан төмен тақырыптар, қалдырулар` : `только факты: снижение, темы ниже ${th.gap}%, пропуски`}
             >
-              <AttentionList items={attention} studentQuery={studentQuery} isKk={isKk} />
+              <AttentionList items={attention} refs={refs} studentQuery={studentQuery} isKk={isKk} />
             </Section>
           </div>
 
@@ -225,7 +233,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             title={isKk ? "Жылу картасы: оқушылар × тақырыптар" : "Тепловая карта: ученики × темы"}
             hint={isKk ? "тақырыптар өту ретімен; оқушы атын басыңыз — жеке бет" : "темы в порядке прохождения; имя ученика — личная страница"}
           >
-            <Heatmap students={students} topics={topicsByDate} studentQuery={studentQuery} isKk={isKk} levels={th} />
+            <Heatmap students={students} topics={topicsByDate} refs={refs} studentQuery={studentQuery} isKk={isKk} levels={th} />
           </Section>
 
           <Section
@@ -246,7 +254,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                       {g.students.map((s) => (
                         <li key={s.studentKey}>
                           <Link
-                            href={`/analytics/student/${encodeURIComponent(s.studentKey)}${studentQuery}`}
+                            href={`/analytics/student/${refs[s.studentKey]}${studentQuery}`}
                             className="inline-block rounded-md bg-muted px-2 py-0.5 text-xs hover:bg-primary-soft"
                           >
                             {s.studentName} · {fmt(s.pct)}%
@@ -265,7 +273,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             )}
           </Section>
 
-          <ErrorPatternsSection patterns={errorPatterns} studentQuery={studentQuery} isKk={isKk} />
+          <ErrorPatternsSection patterns={errorPatterns} refs={refs} studentQuery={studentQuery} isKk={isKk} />
 
           <PerformanceAssistant className={className} subject={subject} />
 

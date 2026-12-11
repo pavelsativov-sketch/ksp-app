@@ -45,7 +45,7 @@ describe("MVP Sidebar Information Architecture (sidebar-config)", () => {
     }
   });
 
-  it("строго изолирует меню роли Ученик (без КСП, Школьной ОС, управления и админки)", () => {
+  it("строго изолирует меню роли Ученик (без КСП, школы, управления и админки)", () => {
     const model = buildSidebarModel({ locale: "ru", schoolRole: "student", platformRole: "user", unreadNotifications: 3 });
     expect(model.showCreateCta).toBe(false);
     expect(model.roleTone).toBe("student");
@@ -67,7 +67,8 @@ describe("MVP Sidebar Information Architecture (sidebar-config)", () => {
 
     const deputy = buildSidebarModel({ locale: "ru", schoolRole: "deputy", platformRole: "user" });
     const deputyHrefs = deputy.groups.flatMap((g) => g.items.map((i) => i.href));
-    expect(deputyHrefs).toContain("/analytics/school");
+    expect(deputyHrefs).not.toContain("/analytics/school");
+    expect(deputyHrefs).toContain("/school/settings");
     expect(deputyHrefs).toContain("/school/teachers");
     expect(deputyHrefs).toContain("/school/approvals");
     expect(deputyHrefs).toContain("/school/reports");
@@ -107,9 +108,9 @@ describe("AppShell interactive MVP sidebar", () => {
     expect(screen.getByText("Создать урок / КСП")).toBeTruthy();
     expect(screen.getByText("Безопасность AI")).toBeTruthy();
 
-    // По умолчанию подразделы «Планы уроков» скрыты на /dashboard; по клику на шеврон раскрываются
+    // По умолчанию подразделы «КСП и уроки» скрыты на /dashboard; по клику на шеврон раскрываются
     expect(screen.queryByText("Импорт из Word")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Раскрыть раздел: Планы уроков/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Раскрыть раздел: КСП и уроки/i }));
     expect(screen.getByText("Импорт из Word")).toBeTruthy();
     expect(screen.getByText("История ИИ")).toBeTruthy();
 

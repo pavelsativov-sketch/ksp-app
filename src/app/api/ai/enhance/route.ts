@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     });
     if (!guard.allowed) return guardErrorResponse(guard);
 
-    // Улучшение секции — вспомогательная AI-операция, тоже под тарифной квотой.
+    // Улучшение секции — вспомогательная AI-операция, учитывается в статистике AI.
     const quota = await reserveQuotaOrResponse(auth.user, "assist");
     if (!quota.ok) return quota.response;
 

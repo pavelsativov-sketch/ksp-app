@@ -11,6 +11,7 @@ import LibraryPage from "@/app/library/page";
 const mocks = vi.hoisted(() => ({ getDb: vi.fn(), subjects: vi.fn() }));
 vi.mock("@/lib/mongo", () => ({ getDb: mocks.getDb, isMongoConfigured: () => true, COL: { plans: "lesson_plans", planLikes: "plan_likes" } }));
 vi.mock("@/lib/plans-repo", () => ({ listSubjects: mocks.subjects }));
+vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => null }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 const subject = { id: "507f1f77bcf86cd799439011", name_ru: "Математика" };
 

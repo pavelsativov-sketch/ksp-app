@@ -84,6 +84,8 @@
 .slot[data-status="failed"] .status { color: var(--danger); }
 @keyframes done { 0% { transform: scale(0.7) rotate(-12deg); } 60% { transform: scale(1.12) rotate(4deg); } 100% { transform: none; } }
 
+.slotActions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.slotActions:empty { display: none; }
 .action {
   display: inline-flex;
   align-items: center;
@@ -103,6 +105,29 @@
 .action svg { width: 14px; height: 14px; }
 .action:focus-visible, .all:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
+/* Отдельные материалы: создаются здесь же и сохраняются в урок. */
+.tools { display: grid; gap: 10px; padding-top: 14px; border-top: 1.5px dashed var(--border); }
+.toolsTitle { font-size: 14.5px; font-weight: 800; }
+.toolGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.tool {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  scroll-margin-top: 96px;
+}
+.tool > p { font-size: 12.5px; line-height: 1.4; color: var(--muted-foreground); }
+/* Открытое меню кнопки (z-50) не должно уходить под соседние карточки. */
+.tool:focus-within, .tool:has(:global(.z-50)) { z-index: 5; }
+/* Пришли с главной (#material-…): видно, куда привёл клик. */
+.tool:target { outline: 3px solid var(--ink); outline-offset: 2px; }
+.toolLinks { display: flex; flex-wrap: wrap; gap: 4px; }
+
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -113,7 +138,7 @@
   .panel { padding: 16px; }
   .slot { grid-template-columns: 32px minmax(0, 1fr); }
   .icon { width: 32px; height: 32px; }
-  .action { grid-column: 2; justify-self: start; }
+  .slotActions { grid-column: 2; justify-self: start; }
 }
 @media (prefers-reduced-motion: reduce) {
   .meter span, .slot, .icon, .all { transition: none; }

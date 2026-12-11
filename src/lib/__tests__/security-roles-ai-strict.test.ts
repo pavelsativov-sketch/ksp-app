@@ -169,8 +169,14 @@ import {
   SESSION_MAX_AGE_SECONDS,
   SESSION_WARN_BEFORE_SECONDS,
   getSessionSecretBytes,
+  inspectOs2faForSession,
   inspectOs2faToken,
   inspectSessionToken,
+  OS_2FA_MAX_AGE_SECONDS,
+  renewSessionToken,
+  SESSION_ABSOLUTE_MAX_SECONDS,
+  signOs2faToken,
+  signSessionToken,
 } from "@/lib/session-token";
 import { GET as getSessionStatus } from "@/app/api/auth/session-status/route";
 import { config as proxyConfig, proxy } from "@/proxy";
@@ -469,7 +475,6 @@ describe("3.2 RBAC: Ученик, Учитель, Замы, Руководите
     ];
     const moderatorDenied: PlatformPermission[] = [
       "platform:moderators:manage",
-      "platform:billing:manage",
       "platform:users:manage",
       "platform:audit:read_all",
     ];
@@ -637,11 +642,12 @@ describe("QR TOTP 2FA: криптография, анти-replay и обязат
     expect(resExpired.status).toBe(307);
     expect(resExpired.headers.get("location")).toContain("/login");
 
-    // 2. 2FA-токен старше 2.5 часов -> отклоняется
+    // 2. 2FA-токен старше 12 часов -> отклоняется (даже если exp выдан длиннее)
+    const old2faIat = nowSec - (OS_2FA_MAX_AGE_SECONDS + 60);
     const expired2faJwt = await new SignJWT({ sub: USER_STUDENT, scope: "os-2fa" })
       .setProtectedHeader({ alg: "HS256" })
-      .setIssuedAt(oldIat)
-      .setExpirationTime(oldIat + 12 * 3600)
+      .setIssuedAt(old2faIat)
+      .setExpirationTime(old2faIat + 48 * 3600)
       .sign(secret);
     expect(await inspectOs2faToken(expired2faJwt, USER_STUDENT, nowSec * 1000)).toBeNull();
 
@@ -696,6 +702,78 @@ describe("QR TOTP 2FA: криптография, анти-replay и обязат
   });
 });
 
+describe("Сессия: скользящее продление, абсолютный потолок и привязка 2FA к входу", () => {
+  it("не принимает 2FA-токен вместо сессии и сессию вместо 2FA", async () => {
+    const twoFa = await signOs2faToken(USER_TEACHER);
+    const session = await signSessionToken({ sub: USER_TEACHER, sessionVersion: 0 });
+    expect(await inspectSessionToken(twoFa)).toBeNull();
+    expect(await inspectOs2faToken(session, USER_TEACHER)).toBeNull();
+  });
+
+  it("продлевает активную сессию после половины окна, сохраняя claims, но не дальше 12 ч от входа", async () => {
+    const loginMs = 1_765_000_000_000;
+    const token = await signSessionToken({ sub: USER_TEACHER, sessionVersion: 3, email: "t@school.kz" }, loginMs);
+
+    // Осталось больше половины окна — не продлеваем
+    const early = (await inspectSessionToken(token, loginMs + 30 * 60_000))!;
+    expect(await renewSessionToken(early, loginMs + 30 * 60_000)).toBeNull();
+
+    // Осталось меньше половины — новый токен с теми же sessionVersion и auth_time
+    const lateMs = loginMs + 100 * 60_000;
+    const late = (await inspectSessionToken(token, lateMs))!;
+    const renewed = (await renewSessionToken(late, lateMs))!;
+    const info = (await inspectSessionToken(renewed, lateMs))!;
+    expect(info.claims.sessionVersion).toBe(3);
+    expect(info.authAtMs).toBe(late.authAtMs);
+    expect(info.remainingSec).toBe(SESSION_MAX_AGE_SECONDS);
+
+    // Цепочка продлений упирается в абсолютный потолок 12 ч
+    let current = renewed;
+    let nowMs = lateMs;
+    for (let i = 0; i < 30; i += 1) {
+      nowMs += 80 * 60_000;
+      const cur = await inspectSessionToken(current, nowMs);
+      if (!cur) break;
+      current = (await renewSessionToken(cur, nowMs)) ?? current;
+    }
+    expect(nowMs - loginMs).toBeLessThanOrEqual((SESSION_ABSOLUTE_MAX_SECONDS + 80 * 60) * 1000);
+    expect(await inspectSessionToken(current, loginMs + SESSION_ABSOLUTE_MAX_SECONDS * 1000 + 1000)).toBeNull();
+  });
+
+  it("proxy перевыпускает cookie сессии активному пользователю и пускает гостя на /feedback", async () => {
+    const prevMongo = process.env.MONGODB_URI;
+    process.env.MONGODB_URI = "mongodb://localhost:27017/test";
+    try {
+      const loginMs = Date.now() - 100 * 60_000;
+      const sessionJwt = await signSessionToken({ sub: USER_TEACHER, sessionVersion: 0 }, loginMs);
+      const twoFaJwt = await signOs2faToken(USER_TEACHER, loginMs);
+      const res = await proxy(new NextRequest("http://localhost:3000/dashboard", {
+        headers: { host: "localhost:3000", cookie: `${SESSION_COOKIE_NAME}=${sessionJwt}; ${OS_2FA_COOKIE_NAME}=${twoFaJwt}` },
+      }));
+      expect(res.status).toBe(200);
+      const renewed = res.cookies.get(SESSION_COOKIE_NAME);
+      expect(renewed?.value).toBeTruthy();
+      expect(renewed?.sameSite).toBe("lax");
+
+      const guest = await proxy(new NextRequest("http://localhost:3000/feedback", { headers: { host: "localhost:3000" } }));
+      expect(guest.status).toBe(200);
+    } finally {
+      if (prevMongo === undefined) delete process.env.MONGODB_URI;
+      else process.env.MONGODB_URI = prevMongo;
+    }
+  });
+
+  it("2FA действует только для входа, после которого код введён", async () => {
+    const t0 = 1_765_000_000_000;
+    const oldTwoFa = await signOs2faToken(USER_TEACHER, t0);
+    const newSession = await signSessionToken({ sub: USER_TEACHER, sessionVersion: 1 }, t0 + 60_000);
+    const session = (await inspectSessionToken(newSession, t0 + 61_000))!;
+    expect(await inspectOs2faForSession(oldTwoFa, session, t0 + 61_000)).toBeNull();
+    const freshTwoFa = await signOs2faToken(USER_TEACHER, t0 + 61_000);
+    expect(await inspectOs2faForSession(freshTwoFa, session, t0 + 62_000)).not.toBeNull();
+  });
+});
+
 // ============================================================================
 // ЧАСТЬ 4. РЕГРЕССИОННЫЕ ПРОВЕРКИ ПО ИТОГАМ АУДИТА (100% ПОКРЫТИЕ ДЫР)
 // ============================================================================
@@ -703,16 +781,13 @@ describe("QR TOTP 2FA: криптография, анти-replay и обязат
 describe("Регрессия аудита: все AI-роуты, multi-turn обход, IDOR, matcher /analytics и индексы", () => {
   it("все генеративные AI-роуты защищены guardAiRequest, а chat/stream передаёт guard.role и делает post-check", () => {
     const guardedRoutes = [
-      "src/app/api/ai/chat/route.ts",
       "src/app/api/ai/chat/stream/route.ts",
-      "src/app/api/ai/generate/route.ts",
       "src/app/api/ai/generate/stream/route.ts",
       "src/app/api/ai/enhance/route.ts",
       "src/app/api/ai/generate-tasks/route.ts",
       "src/app/api/ai/sor-soch/route.ts",
       "src/app/api/ai/ent-modo/route.ts",
       "src/app/api/ai/image/route.ts",
-      "src/app/api/ai/svg-diagram/route.ts",
       "src/app/api/ai/translate-ksp/route.ts",
       "src/app/api/school/ai-tools/route.ts",
       "src/app/api/performance/ask/route.ts",

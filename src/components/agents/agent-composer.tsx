@@ -2,11 +2,9 @@
 
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Play, Sparkles, MonitorPlay, AlertCircle, Square, SendHorizontal } from "lucide-react";
+import { Loader2, Play, Sparkles, AlertCircle, Square, SendHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { setActiveAgentTask } from "./agent-dock";
-import { useWorkspaceStore } from "@/lib/store/workspace";
-import { useOsShellStore } from "@/lib/store/os-shell";
 
 /** Эвристика: задача требует реального браузера с кликами? */
 function needsBrowser(text: string): boolean {
@@ -62,7 +60,7 @@ export function AgentComposer({ compact = false, running = false, stopping = fal
       });
       if (res.status === 401) {
         setPending(false);
-        router.push("/login?next=/school/workspace");
+        router.push("/login?next=/school");
         return;
       }
       const data = (await res.json()) as { taskId?: string; status?: string; error?: string };
@@ -82,15 +80,6 @@ export function AgentComposer({ compact = false, running = false, stopping = fal
       setError("Сеть недоступна. Попробуйте ещё раз.");
     }
     setPending(false);
-  }
-
-  function openComputerUse() {
-    if (prompt.trim()) {
-      sessionStorage.setItem("computer-use-goal", prompt.trim());
-    }
-    useOsShellStore.getState().setTab("os");
-    useWorkspaceStore.getState().openWindow("computer-use", "Работа с компьютером", "computer-use");
-    router.push("/school/workspace?os=computer-use");
   }
 
   const currentExamples = wantsBrowser ? BROWSER_EXAMPLES : PEDAGOGICAL_EXAMPLES;
@@ -167,15 +156,8 @@ export function AgentComposer({ compact = false, running = false, stopping = fal
             <div className="min-w-0">
               <p className="text-xs font-semibold text-warning">Режим работы с BilimClass / НОБД</p>
               <p className="mt-0.5 text-[12px] text-warning">
-                Нажмите <strong>«Запустить агента»</strong> (ИИ сам откроет вкладку «Браузер» справа, перейдёт на дэшборд BilimClass, найдёт 3 кнопки над предметом и проведёт урок) или откройте отдельное приложение <strong>«Работа с компьютером»</strong>.
+                Нажмите <strong>«Запустить агента»</strong>: ИИ сам откроет вкладку «Браузер» справа, и вы увидите каждое действие. Отправку оценок и проведение урока агент делает только после вашего подтверждения.
               </p>
-              <button
-                type="button"
-                onClick={openComputerUse}
-                className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning hover:bg-warning-soft"
-              >
-                <MonitorPlay className="size-3.5" /> Открыть «Работа с компьютером»
-              </button>
             </div>
           </div>
         )}

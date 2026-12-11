@@ -4,7 +4,6 @@ import { tools, type ToolCtx } from './tools';
 import { executeWithFallback, rateLimitRetryMs } from '@/lib/ai/providers';
 import { getControlOwner, releaseControlToUser, setControlOwner, waitForControl } from './session';
 import { buildCheckpoint, compactForModel, parseCheckpoint, repairTranscript, type AgentMessage } from './checkpoint';
-import { getWorkspaceRuntime } from '@/lib/workspace/runtime';
 import {
   combinedDomainInstructions,
   detectDomainSkills,
@@ -13,17 +12,19 @@ import {
 } from '@/lib/agents/domain-skills';
 import { appBaseUrl, decideContinuation, MAX_CONTINUATIONS, triggerContinuation } from './continuation';
 import { buildPartialReport } from './partial-report';
-import { matchRecipe, runRecipe } from './recipes';
+import { matchRecipe, runRecipe, type RecipeEnv } from './recipes';
 import { flushBrowserPersist } from './tools/browser';
+import { confirmWithTeacher } from './tools/confirm';
+import { grantApproval, revokeApproval } from './tools/batch-approval';
 
 const SYSTEM_PROMPT = `Ты — агент в рабочей области Mekty (сервис для учителей Казахстана).
 Файлы пользователя сохраняются в отдельной рабочей области аккаунта. Не пытайся обращаться
 к файловой системе или секретам приложения. Работай только с файлами, нужными для поручения.
 Не читай переменные окружения, служебные credentials или данные другого пользователя.
-Опасные команды требуют подтверждения в панели пользователя; если команда отклонена, не повторяй её обходными путями.
+Рискованные действия (отправка форм в школьных системах, удаление, выдача ДЗ) требуют подтверждения в панели учителя; если действие отклонено, не повторяй его обходными путями.
+Программы и системные команды ты не запускаешь: такой среды у учителя нет.
 Доступные инструменты:
-- runCommand — выполнить ограниченную по времени команду в изолированной Linux-песочнице пользователя;
-- writeFile / readFile / listFiles — файлы в той же рабочей папке пользователя;
+- writeFile / readFile / listFiles — файлы в рабочей папке учителя (видны во вкладке «Файлы»);
 - browserNavigate — открыть публичную страницу в облачном браузере и получить её текст + список кликабельных элементов с координатами (x, y);
 - browserClick — кликнуть в облачном браузере по координатам (x, y) из списка interactables;
 - browserClickText — нажать элемент по видимой подписи (text), когда его нет в interactables или координаты не помогают: переключатели языка, пункты выпадающих меню;
@@ -35,12 +36,13 @@ const SYSTEM_PROMPT = `Ты — агент в рабочей области Mekt
 - browserDescribeScreen — показать текущий экран браузера vision-модели и получить текстовое описание того, что видно (заголовки, кнопки, графики, ошибки);
 - createKsp — создать настоящий КСП (краткосрочный план урока) в аккаунте учителя: передай grade (класс), subject (предмет), topic (тема), при необходимости language ('ru' или 'kz') и objectives. Возвращает planId и ссылки на страницу, Word и PowerPoint;
 - listPlans — список последних планов учителя (planId, тема), нужен, чтобы выбрать план для КТП, презентации или выдачи ДЗ;
-- createKtp — составить календарно-тематический план (КТП) по существующему плану: planId, topics (список тем, к теме можно дописать « · 2 ч.» или « | 2026-09-01») и startDate (ГГГГ-ММ-ДД). Доступен на тарифе Pro;
+- createKtp — составить календарно-тематический план (КТП) по существующему плану: planId, topics (список тем, к теме можно дописать « · 2 ч.» или « | 2026-09-01») и startDate (ГГГГ-ММ-ДД);
 - createSorSoch — сгенерировать полный комплект СОР или СОЧ (2 варианта, дескрипторы, ключи и рубрика для родителей) и сохранить в /school/sor-soch;
 - createPresentation — собрать интерактивную презентацию к плану урока (planId) с сохранением в конструкторе /plans/<planId>/presentation и экспортом .pptx;
 - assignHomework — выдать интерактивное онлайн-ДЗ по плану урока (генерирует задания при необходимости и возвращает 6-значный код и ссылку /a/<код> для класса);
 - createSchoolDoc — сформировать официальный школьный документ ('vsk-spravka', 'characteristic', 'homeroom', 'iom') и сохранить его в школьном разделе;
-- savePerformanceRows — сохранить оценки и посещаемость, прочитанные из журнала BilimClass, в аналитику успеваемости Mekty: rows — строки шаблона (studentName, date ДД.ММ.ГГГГ, score, maxScore, kind: текущая/СОР/СОЧ, topic — тема урока из КТП, attendance: Н/Б/П/ОП), className и subject общие для порции. Передавай только то, что реально видно в журнале; длинный журнал — порциями до 1500 строк;
+- savePerformanceRows — сохранить оценки и посещаемость, прочитанные из журнала BilimClass, в аналитику успеваемости Mekty: rows — строки шаблона (studentName, date ДД.ММ.ГГГГ, score, maxScore, kind: текущая/СОР/СОЧ, topic — тема урока из КТП, attendance: Н/Б/П/ОП), className и subject общие для порции. Передавай только то, что реально видно в журнале; длинный журнал — порциями до 50 строк;
+- requestBatchApproval — перед внесением пакета оценок или посещаемости в журнал BilimClass покажи учителю таблицу «ученик — дата — значение» одним подтверждением; после него вводи ровно эти значения без отдельных вопросов на каждую ячейку;
 - finishTask — завершить задачу с итоговым summary.
 Если просят составить КСП, КТП, СОР/СОЧ, презентацию, выдать онлайн-ДЗ или составить справку ВШК/характеристику/ИОМ/классный час — обязательно вызывай соответствующие инструменты продукта, а не пиши документ обычным текстом в чат: так материал сохранится в аккаунте учителя со ссылками. В итоге перечисли, что создано, и дай ссылки.
 Правила: делай шаги по одному, после каждого инструмента анализируй результат.
@@ -60,10 +62,9 @@ const SYSTEM_PROMPT = `Ты — агент в рабочей области Mekt
 с кратким итогом на русском языке (что сделано, какие файлы созданы).`;
 
 const TOOL_SCHEMAS = [
-  { type: 'function' as const, function: { name: 'runCommand', description: 'Выполнить команду в изолированной Linux-среде пользователя. Максимум 90 секунд на команду.', parameters: { type: 'object', properties: { command: { type: 'string' }, timeoutMs: { type: 'number' } }, required: ['command'] } } },
-  { type: 'function' as const, function: { name: 'writeFile', description: 'Создать/перезаписать файл в песочнице', parameters: { type: 'object', properties: { filename: { type: 'string' }, content: { type: 'string' } }, required: ['filename', 'content'] } } },
-  { type: 'function' as const, function: { name: 'readFile', description: 'Прочитать файл из песочницы', parameters: { type: 'object', properties: { filename: { type: 'string' } }, required: ['filename'] } } },
-  { type: 'function' as const, function: { name: 'listFiles', description: 'Список файлов песочницы', parameters: { type: 'object', properties: {}, required: [] } } },
+  { type: 'function' as const, function: { name: 'writeFile', description: 'Создать/перезаписать файл в рабочей папке учителя', parameters: { type: 'object', properties: { filename: { type: 'string' }, content: { type: 'string' } }, required: ['filename', 'content'] } } },
+  { type: 'function' as const, function: { name: 'readFile', description: 'Прочитать файл из рабочей папки учителя', parameters: { type: 'object', properties: { filename: { type: 'string' } }, required: ['filename'] } } },
+  { type: 'function' as const, function: { name: 'listFiles', description: 'Список файлов рабочей папки учителя', parameters: { type: 'object', properties: {}, required: [] } } },
   { type: 'function' as const, function: { name: 'browserNavigate', description: 'Открыть URL в браузере, вернуть заголовок, видимый текст и список кликабельных элементов interactables с координатами (x, y)', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } } },
   { type: 'function' as const, function: { name: 'browserClick', description: 'Кликнуть в браузере по координатам (x, y) из списка interactables текущей страницы и вернуть обновлённый экран', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, intent: { type: 'string', description: 'Краткое пояснение, на какую кнопку нажимаем' } }, required: ['x', 'y'] } } },
   { type: 'function' as const, function: { name: 'browserClickText', description: 'Нажать видимый элемент по его подписи (точный текст на экране), например «Қазақша» или «Русский». Используй, когда элемента нет в interactables', parameters: { type: 'object', properties: { text: { type: 'string', description: 'Видимый текст элемента' }, intent: { type: 'string' } }, required: ['text'] } } },
@@ -81,6 +82,7 @@ const TOOL_SCHEMAS = [
   { type: 'function' as const, function: { name: 'assignHomework', description: 'Выдать онлайн-ДЗ по плану урока: вернёт 6-значный код и ссылку /a/<код> для учеников', parameters: { type: 'object', properties: { planId: { type: 'string' }, title: { type: 'string' }, daysValid: { type: 'number' } }, required: [] } } },
   { type: 'function' as const, function: { name: 'createSchoolDoc', description: 'Создать официальный школьный документ (справка ВШК, характеристика, классный час, ИОМ)', parameters: { type: 'object', properties: { docType: { type: 'string', enum: ['vsk-spravka', 'characteristic', 'homeroom', 'iom'] }, title: { type: 'string' }, details: { type: 'string' }, language: { type: 'string', enum: ['ru', 'kz'] } }, required: ['docType', 'title', 'details'] } } },
   { type: 'function' as const, function: { name: 'savePerformanceRows', description: 'Сохранить оценки/посещаемость из журнала BilimClass в аналитику успеваемости Mekty (только реально прочитанные значения)', parameters: { type: 'object', properties: { className: { type: 'string', description: 'Класс, например «7А»' }, subject: { type: 'string' }, rows: { type: 'array', items: { type: 'object', properties: { studentName: { type: 'string' }, date: { type: 'string', description: 'ДД.ММ.ГГГГ или ГГГГ-ММ-ДД' }, score: { type: 'string', description: 'Оценка 1–10, балл или «15/20»' }, maxScore: { type: 'string' }, kind: { type: 'string', description: 'текущая, СОР, СОЧ' }, topic: { type: 'string', description: 'Тема урока из КТП' }, attendance: { type: 'string', description: 'Н, Б, П, ОП' } }, required: ['studentName', 'date'] } } }, required: ['rows'] } } },
+  { type: 'function' as const, function: { name: 'requestBatchApproval', description: 'Перед внесением пакета оценок/посещаемости в журнал показать учителю таблицу «ученик — дата — значение» и получить одно подтверждение на весь пакет (до 60 строк)', parameters: { type: 'object', properties: { title: { type: 'string', description: 'Что вносим: класс, предмет, дата' }, rows: { type: 'array', items: { type: 'object', properties: { studentName: { type: 'string' }, date: { type: 'string' }, value: { type: 'string', description: 'Оценка 1–10 или П/Н/Б — ровно то, что будет введено' } }, required: ['studentName', 'date', 'value'] } } }, required: ['title', 'rows'] } } },
   { type: 'function' as const, function: { name: 'finishTask', description: 'Завершить задачу с итогом', parameters: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] } } },
 ];
 
@@ -170,14 +172,12 @@ export async function runAgentTask(
 
   try {
     await Promise.all([
-      beat(), // раннер поднялся — фиксируем жизнь до медленной проверки песочницы
+      beat(), // раннер поднялся — фиксируем жизнь до первых запросов к базе
       log({ type: 'START', message: `Задача запущена (${taskId})` }).catch(() => {}),
     ]);
-    const [wsBundle, recentRows, stored] = await Promise.all([
-      getWorkspaceRuntime(userId).then(async (ws) => ({
-        ws,
-        sandboxStatus: await ws.getSandboxStatus(),
-      })),
+    // Песочница здесь не поднимается: её создают только инструменты, которым она
+    // нужна (браузер, файлы), и их сбой не валит задачу вроде «создай КСП».
+    const [recentRows, stored] = await Promise.all([
       (async () => {
         try {
           return await agentTasks
@@ -197,17 +197,9 @@ export async function runAgentTask(
       })(),
       agentTasks.findOne({ _id: new ObjectId(taskId) }, { projection: { checkpoint: 1 } }),
     ]);
-    const { sandboxStatus } = wsBundle;
-    const shellAvailable = sandboxStatus.available;
-    const activeTools = shellAvailable
-      ? tools
-      : Object.fromEntries(Object.entries(tools).filter(([name]) => name !== 'runCommand'));
-    const activeToolSchemas = shellAvailable
-      ? TOOL_SCHEMAS
-      : TOOL_SCHEMAS.filter((tool) => tool.function.name !== 'runCommand');
-    const baseSystemPrompt = shellAvailable
-      ? SYSTEM_PROMPT
-      : `${SYSTEM_PROMPT}\nВ этой рабочей области доступны браузер и файлы, но Linux-среда выполнения сейчас недоступна. Не вызывай команды и не утверждай, что скрипты запускались. Если задаче необходимо выполнить программу или системную команду, заверши её как заблокированную и объясни, что среда выполнения не настроена.`;
+    const activeTools = tools;
+    const activeToolSchemas = TOOL_SCHEMAS;
+    const baseSystemPrompt = SYSTEM_PROMPT;
 
     // Долговременная «память»: темы недавних задач помогают следующему
     // поручению не начинать с нуля. Только заголовки (title) — без результатов,
@@ -256,9 +248,9 @@ export async function runAgentTask(
     const injectedSkills = new Set<DomainSkillId>(detectDomainSkills(prompt, ''));
     const newlySeenSkills = new Set<DomainSkillId>();
 
-    // Мульти-провайдерный фоллбэк: Groq → Cerebras → Gemini → OpenRouter.
+    // Мульти-провайдерный фоллбэк по цепочке 'tasks' из src/lib/ai/providers.ts.
     // Провайдер используется для всего цикла; при его сбое (лимит 429 и т.п.)
-    // loop перезапускается на следующем провайдере.
+    // loop перезапускается на следующем провайдере с того же транскрипта.
     const runLoop = () => executeWithFallback('tasks', async (client, model, config, signal) => {
       // ── План: короткий чеклист из 3–5 шагов для чата (как у Devin) ──
       // План строится один раз; при продолжении с контрольной точки он уже есть.
@@ -477,8 +469,7 @@ export async function runAgentTask(
               if (browserResult.success === false) {
                 const errMsg = browserResult.error ?? 'Браузер не смог выполнить действие';
                 // Жёсткая остановка — только когда браузер не поднять в принципе
-                // (нужен администратор). Прежде здесь ловился дневной лимит
-                // Cloudflare Browser Run, которого в проекте больше нет.
+                // (нужен администратор); прочие ошибки модель разбирает сама.
                 const isUnavailableForGood = /не установился|не удалось запустить браузер/i.test(errMsg);
                 if (isUnavailableForGood) {
                   hardBrowserFailure = errMsg;
@@ -540,19 +531,21 @@ export async function runAgentTask(
       return summary;
     }, { signal: abortController.signal, budgetMs: TIME_BUDGET_MS });
 
-    // Бесплатный Groq даёт ~8000 токенов в минуту: когда все модели исчерпали
-    // минуту, ждём столько, сколько просит провайдер, и продолжаем с того же шага.
+    // У бесплатных провайдеров минутный лимит токенов: когда вся цепочка его
+    // исчерпала, ждём столько, сколько просит провайдер, и продолжаем с того же шага.
     let summaryFinal = '';
-    // Базовые команды (сменить язык, открыть раздел) идут готовым рецептом без
-    // модели: секунды вместо минут ожидания лимитов. Не вышло — обычный агент.
+    // Базовые команды BilimClass (язык, раздел, непроведённые уроки, отметка
+    // проведения, перенос оценок) идут готовым рецептом без модели: секунды вместо
+    // минут ожидания лимитов. Не вышло — обычный агент.
     const recipe = resumed ? null : matchRecipe(prompt);
     if (recipe) {
-      const callTool = async (name: string, args: Record<string, unknown>, optional: boolean) => {
+      const toolCtx = { taskId, userId, signal: abortController.signal, beat, deadline };
+      const callTool: RecipeEnv['call'] = async (name, args, optional) => {
         const tool = (activeTools as unknown as Record<string, (a: Record<string, unknown>, c: ToolCtx) => Promise<unknown>>)[name]!;
         // Необязательная попытка (закрыть тур, которого нет) в ленту не идёт.
         if (!optional) await log({ type: 'TOOL_CALL', message: humanToolCall(name, args), data: { tool: name, args } });
         const startedAt = Date.now();
-        const res = (await tool(args, { taskId, userId, signal: abortController.signal, beat, deadline })) as { success?: boolean; authBarrier?: { kind?: string | null } | null };
+        const res = (await tool(args, toolCtx)) as Awaited<ReturnType<RecipeEnv['call']>>;
         if (res.success || !optional) {
           const resultStr = JSON.stringify(res).slice(0, 4000);
           if (optional) await log({ type: 'TOOL_CALL', message: humanToolCall(name, args), data: { tool: name, args } });
@@ -560,8 +553,17 @@ export async function runAgentTask(
         }
         return res;
       };
-      if (await runRecipe(recipe, callTool).catch(() => false)) {
-        summaryFinal = recipe.summary;
+      const outcome = recipe.flow
+        ? await recipe.flow({
+            call: callTool,
+            confirm: (description) => confirmWithTeacher(toolCtx, description),
+            grant: (grant) => grantApproval(taskId, grant),
+          }).catch(() => null)
+        : (await runRecipe(recipe, callTool).catch(() => false)) ? recipe.summary : null;
+      revokeApproval(taskId);
+      if (abortController.signal.aborted) throw Object.assign(new Error('Остановлено пользователем'), { name: 'AbortError' });
+      if (outcome) {
+        summaryFinal = outcome;
         await log({ type: 'END', message: summaryFinal });
       } else {
         await log({ type: 'WARNING', message: 'Быстрый путь не сработал: продолжаю обычным способом.' });
@@ -654,7 +656,6 @@ export async function runAgentTask(
 
 function humanToolCall(name: string, args: Record<string, unknown>): string {
   switch (name) {
-    case 'runCommand': return `Выполняю команду в песочнице: ${String(args.command ?? '').slice(0, 100)}`;
     case 'writeFile': return `Создаю файл ${String(args.filename ?? '')}`;
     case 'readFile': return `Читаю файл ${String(args.filename ?? '')}`;
     case 'listFiles': return 'Смотрю файлы рабочей области';
@@ -675,6 +676,7 @@ function humanToolCall(name: string, args: Record<string, unknown>): string {
     case 'createSchoolDoc': return `Составляю школьный документ: ${String(args.title ?? args.docType ?? '')}`.slice(0, 300);
     case 'listPlans': return 'Смотрю ваши планы';
     case 'savePerformanceRows': return `Сохраняю оценки ${String(args.className ?? '')} в аналитику Mekty`.slice(0, 200);
+    case 'requestBatchApproval': return `Прошу подтвердить пакет: ${String(args.title ?? '')}`.slice(0, 200);
     case 'finishTask': return 'Завершаю задачу';
     default: return `Вызов ${name}`;
   }
@@ -682,15 +684,14 @@ function humanToolCall(name: string, args: Record<string, unknown>): string {
 
 function humanToolResult(name: string, resultStr: string): string {
   try {
-    const parsed = JSON.parse(resultStr) as { success?: boolean; output?: string; error?: string; title?: string; content?: string; files?: string[]; message?: string; exitCode?: number; stdout?: string; stderr?: string; clicked?: string; typed?: string; url?: string };
+    const parsed = JSON.parse(resultStr) as { success?: boolean; output?: string; error?: string; title?: string; content?: string; files?: string[]; message?: string; clicked?: string; typed?: string; url?: string };
     if (name === 'browserNavigate') return parsed.title ? `Страница: ${parsed.title}` : parsed.error ?? '';
     if (name === 'browserClick' || name === 'browserClickText') return parsed.clicked ? `Нажато: ${parsed.clicked} → ${parsed.title || parsed.url || ''}` : parsed.error ?? '';
     if (name === 'browserType') return parsed.typed ? `Введено: «${parsed.typed}»` : parsed.error ?? '';
-    if (name === 'runCommand') return parsed.error ?? `Код завершения ${String(parsed.exitCode ?? '?')}: ${String(parsed.stdout ?? parsed.stderr ?? '').slice(0, 250)}`;
     if (name === 'createKsp' || name === 'createKtp' || name === 'createSorSoch' || name === 'createPresentation' || name === 'assignHomework' || name === 'createSchoolDoc') return parsed.success === false ? (parsed.error ?? 'Не удалось создать материал') : (parsed.message ?? 'Готово');
     if (name === 'savePerformanceRows') return parsed.success === false ? (parsed.error ?? 'Не удалось сохранить оценки') : (parsed.message ?? 'Оценки сохранены');
     if (name === 'listPlans') return parsed.success === false ? (parsed.error ?? '') : 'Планы получены';
-    if (name === 'listFiles') return parsed.files?.length ? parsed.files.join(', ') : '(песочница пуста)';
+    if (name === 'listFiles') return parsed.files?.length ? parsed.files.join(', ') : '(файлов пока нет)';
     return parsed.message ?? parsed.error ?? parsed.output?.slice(0, 200) ?? 'готово';
   } catch {
     return resultStr.slice(0, 200);

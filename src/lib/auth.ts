@@ -1,17 +1,22 @@
 import "server-only";
 import bcrypt from "bcryptjs";
-import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { ObjectId } from "mongodb";
 import { cache } from "react";
 import { getDb, COL } from "@/lib/mongo";
 import { mongoRequestState } from "@/lib/mongo-request-context";
-import { SESSION_MAX_AGE_JWT, SESSION_MAX_AGE_SECONDS } from "@/lib/session-token";
+import {
+  OS_2FA_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+  SESSION_MAX_AGE_SECONDS,
+  authCookieOptions,
+  inspectSessionToken,
+  signSessionToken,
+} from "@/lib/session-token";
 
-const COOKIE_NAME = "ksp_session";
-// Keep sessions short-lived (2.5 hours) and validate their version against the user record,
-// so password changes revoke other sessions immediately and users re-authenticate with QR 2FA.
-const DEV_SECRET = "ksp-app-development-secret-only";
+// Сроки и продление сессии — в session-token.ts; версия сверяется с записью
+// пользователя, так что смена пароля сразу отзывает остальные сессии.
+const COOKIE_NAME = SESSION_COOKIE_NAME;
 
 export interface SessionUser {
   id: string;
@@ -35,20 +40,6 @@ export interface UserDoc {
   onboarded_at?: Date | null;
   /** Платформенная роль (platform_admin задаётся исключительно через ADMIN_USER_IDS). */
   platform_role?: "user" | "platform_moderator";
-}
-
-function secret(): Uint8Array {
-  const configured = process.env.AUTH_SECRET;
-  if (configured && configured.length >= 32) return new TextEncoder().encode(configured);
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("AUTH_SECRET must be set to a value of at least 32 characters in production");
-  }
-  if (configured) {
-    console.warn("AUTH_SECRET should contain at least 32 characters.");
-  } else {
-    console.warn("AUTH_SECRET is not set; using a development-only session secret.");
-  }
-  return new TextEncoder().encode(DEV_SECRET);
 }
 
 export function hashPassword(plain: string): Promise<string> {
@@ -84,24 +75,13 @@ export async function createSession(
   identity?: SessionIdentity,
 ): Promise<void> {
   invalidateUserSessionCache(userId);
-  const token = await new SignJWT({
+  const token = await signSessionToken({
     sub: userId,
     sessionVersion,
     ...(identity ? { email: identity.email, fullName: identity.fullName } : {}),
-  })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime(SESSION_MAX_AGE_JWT)
-    .sign(secret());
-  const store = await cookies();
-  store.set(COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    priority: "high",
-    path: "/",
-    maxAge: SESSION_MAX_AGE_SECONDS,
   });
+  const store = await cookies();
+  store.set(COOKIE_NAME, token, authCookieOptions(SESSION_MAX_AGE_SECONDS));
 }
 
 export async function clearSession(): Promise<void> {
@@ -110,32 +90,9 @@ export async function clearSession(): Promise<void> {
   if (token) verifiedSessionCache.delete(token);
   store.delete(COOKIE_NAME);
   try {
-    store.delete("mekty_os_2fa");
+    store.delete(OS_2FA_COOKIE_NAME);
   } catch {
     /* ignore */
-  }
-}
-
-/**
- * Проверка подписи сессионного токена БЕЗ обращения к базе.
- *
- * Нужна для proxy.ts: там нельзя полагаться на общие модули и глобалы, а
- * полная getCurrentUser() ходит в Mongo. Возвращает id пользователя, если
- * токен подписан верным секретом. Сверка session_version остаётся на
- * страницах и API — здесь мы лишь отсекаем заведомо чужие и просроченные
- * токены, чтобы не отдавать 200 анониму.
- */
-export async function readSessionSubject(token: string | undefined): Promise<string | null> {
-  if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, secret(), {
-      algorithms: ["HS256"],
-      maxTokenAge: SESSION_MAX_AGE_JWT,
-    });
-    if (!payload.sub || !/^[0-9a-f]{24}$/i.test(payload.sub)) return null;
-    return payload.sub;
-  } catch {
-    return null;
   }
 }
 
@@ -156,13 +113,15 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = store.get(COOKIE_NAME)?.value;
   let result: SessionUser | null = null;
   if (token) {
+    // Ошибка конфигурации (нет AUTH_SECRET в production) всплывает из inspect — не глушим её.
+    const info = await inspectSessionToken(token);
     try {
-      const { payload } = await jwtVerify(token, secret(), {
-        algorithms: ["HS256"],
-        maxTokenAge: SESSION_MAX_AGE_JWT,
-      });
-      if (!payload.sub || !/^[0-9a-f]{24}$/i.test(payload.sub)) result = null;
-      else {
+      const payload = info?.claims;
+      if (!info || !payload?.sub) {
+        verifiedSessionCache.delete(token);
+        try { store.delete(COOKIE_NAME); } catch { /* cookie недоступна */ }
+        result = null;
+      } else {
         // Reject legacy or malformed identities before opening a Mongo connection.
         const email = payload.email;
         const fullName = payload.fullName;

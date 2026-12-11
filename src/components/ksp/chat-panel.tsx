@@ -5,6 +5,8 @@ import { Send, Bot, User, Loader2, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import { fill } from "@/lib/i18n/dictionaries";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -28,6 +30,8 @@ export function ChatPanel({
     content?: unknown;
   };
 }) {
+  const { t } = useUiLocale();
+  const c = t.lessonPlan.chat;
   const storageKey = `ksp-chat:${planContext.topic?.trim().slice(0, 60) ?? "default"}`;
   const [messages, setMessages] = useState<Msg[]>(() => {
     if (typeof window === "undefined") return [];
@@ -105,9 +109,9 @@ export function ChatPanel({
             // оставляем сырой текст
           }
         }
-        throw new Error(message || `Сервер ответил ${res.status}`);
+        throw new Error(message || fill(c.serverStatus, { status: res.status }));
       }
-      if (!res.body) throw new Error("Сервер не вернул поток ответа");
+      if (!res.body) throw new Error(c.noStream);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -137,7 +141,7 @@ export function ChatPanel({
                 appendAssistant(ev.answer ?? answer);
                 scrollBottom();
               } else if (ev.type === "error") {
-                failed = ev.error ?? "Ошибка чата";
+                failed = ev.error ?? c.error;
               }
             } catch {
               // повреждённый кадр — пропускаем
@@ -150,9 +154,9 @@ export function ChatPanel({
       if (failed) throw new Error(failed);
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") {
-        setError("Ответ прерван");
+        setError(c.aborted);
       } else {
-        setError(e instanceof Error ? e.message : "Ошибка");
+        setError(e instanceof Error ? e.message : c.error);
       }
     } finally {
       setLoading(false);
@@ -169,8 +173,8 @@ export function ChatPanel({
     <Card className="flex h-[520px] flex-col">
       <CardHeader className="py-3">
         <CardTitle className="flex items-center gap-2 text-base">
-          <Bot className="size-4" /> Чат-ассистент
-          <span className="text-xs font-normal text-muted-foreground">— спросите, не перегенерируя план</span>
+          <Bot className="size-4" /> {c.title}
+          <span className="text-xs font-normal text-muted-foreground">{c.subtitle}</span>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col gap-3">
@@ -180,9 +184,7 @@ export function ChatPanel({
           aria-live="polite"
         >
           {messages.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              Задайте вопрос по уроку: «Как улучшить критерии?», «Подскажи дифференциацию для слабых», «Переформулируй цели короче».
-            </p>
+            <p className="text-sm text-muted-foreground">{c.empty}</p>
           )}
           {messages.map((m, i) => (
             <div key={i} className={`flex gap-2 ${m.role === "user" ? "justify-end" : "justify-start"}`}>
@@ -193,7 +195,7 @@ export function ChatPanel({
               >
                 <div className="mb-1 flex items-center gap-1 text-[11px] opacity-70">
                   {m.role === "user" ? <User className="size-3" /> : <Bot className="size-3" />}
-                  {m.role === "user" ? "Вы" : "Ассистент"}
+                  {m.role === "user" ? c.you : c.assistant}
                 </div>
                 <p className="whitespace-pre-wrap break-words">{m.content}</p>
               </div>
@@ -201,7 +203,7 @@ export function ChatPanel({
           ))}
           {loading && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> Печатает…
+              <Loader2 className="size-4 animate-spin" /> {c.typing}
             </div>
           )}
         </div>
@@ -210,7 +212,7 @@ export function ChatPanel({
           <Textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Спросите ассистента…"
+            placeholder={c.placeholder}
             rows={2}
             className="min-h-[44px] resize-none"
             onKeyDown={(e) => {
@@ -221,16 +223,16 @@ export function ChatPanel({
             }}
           />
           {loading ? (
-            <Button onClick={stop} size="icon" variant="outline" aria-label="Остановить ответ">
+            <Button onClick={stop} size="icon" variant="outline" aria-label={c.stop}>
               <Square className="size-4" />
             </Button>
           ) : (
-            <Button onClick={() => void send()} disabled={!input.trim()} size="icon" aria-label="Отправить">
+            <Button onClick={() => void send()} disabled={!input.trim()} size="icon" aria-label={c.send}>
               <Send className="size-4" />
             </Button>
           )}
         </div>
-        <p className="text-[11px] text-muted-foreground">Enter — отправить, Shift+Enter — новая строка. Ответ не меняет план автоматически. Диалог сохраняется в этой вкладке.</p>
+        <p className="text-[11px] text-muted-foreground">{c.hint}</p>
       </CardContent>
     </Card>
   );

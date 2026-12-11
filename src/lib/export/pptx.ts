@@ -2,7 +2,7 @@ import PptxGenJS from "pptxgenjs";
 import type { LessonPlanRow, LessonStage, KspContent } from "@/lib/types/ksp";
 import type { InteractiveTask } from "@/lib/ksp/tasks";
 import { DECK_PALETTES } from "@/lib/materials/deck-types";
-import { addSlideNumber, addWatermark, WATERMARK_TEXT } from "./pptx-footer";
+import { addSlideNumber } from "./pptx-footer";
 
 /**
  * Подписи слайдов презентации.
@@ -40,7 +40,6 @@ type PptxCopy = {
   hintPrefix: string;
   assessNote: string;
   resourcesNote: string;
-  watermark: string;
 };
 
 /** Буквы вариантов ответа в алфавитном порядке для казахского. */
@@ -80,7 +79,6 @@ const COPY_RU: PptxCopy = {
   hintPrefix: "Подсказка: ",
   assessNote: "Оцениваем: ",
   resourcesNote: "Нужно: ",
-  watermark: WATERMARK_TEXT.ru,
 };
 
 const COPY_KZ: PptxCopy = {
@@ -111,7 +109,6 @@ const COPY_KZ: PptxCopy = {
   hintPrefix: "Нұсқау: ",
   assessNote: "Бағалаймыз: ",
   resourcesNote: "Қажет: ",
-  watermark: WATERMARK_TEXT.kz,
 };
 
 /**
@@ -135,7 +132,7 @@ const COPY_KZ: PptxCopy = {
  */
 // Не добавлять shrinkText рядом с fit: "shrink": библиотека вставляет <a:normAutofit/> дважды,
 // и PowerPoint не открывает файл.
-export async function buildKspPptx(plan: LessonPlanRow, options: { watermark?: boolean } = {}): Promise<Buffer> {
+export async function buildKspPptx(plan: LessonPlanRow): Promise<Buffer> {
   const c = plan.content;
   const pres = new PptxGenJS();
   pres.layout = "LAYOUT_WIDE"; // 13.33 × 7.5 inch
@@ -358,22 +355,7 @@ export async function buildKspPptx(plan: LessonPlanRow, options: { watermark?: b
     }
   }
 
-  // Пометка бесплатного тарифа на каждом слайде (Pro — без неё).
-  //
-  // Позиция выбрана так, чтобы не наезжать на подсказку задания: раньше
-  // подсказка занимала y 6.7–7.2, а знак 7.05–7.4 при x от 8.6 — прямоугольники
-  // пересекались, и на слайдах с подсказкой текст ложился поверх текста.
-  if (options.watermark) {
-    for (const slide of (pres as unknown as { slides: PptxGenJS.Slide[] }).slides) {
-      // Знак печатается двумя слоями: тёмный слой читается на белых/светлых
-      // слайдах, белый — на тёмно-синем финальном. Одиночный цвет всегда
-      // пропадал на одном из фонов.
-      addWatermark(slide, T.watermark, { x: 0.7, y: 7.02, w: 6, h: 0.32 }, [{ color: "334155" }, { color: "ffffff", transparency: 45 }]);
-    }
-  }
-
   // Номера слайдов: при 20+ слайдах на проекторе ориентироваться нечем.
-  // Ставятся после водяного знака, чтобы оказаться поверх него.
   {
     const slides = (pres as unknown as { slides: PptxGenJS.Slide[] }).slides;
     const total = slides.length;

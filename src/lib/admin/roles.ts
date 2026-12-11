@@ -17,7 +17,6 @@ export const PLATFORM_PERMISSIONS = [
   "platform:audit:read_own",
   "platform:audit:read_all",
   "platform:moderators:manage",
-  "platform:billing:manage",
   "platform:users:manage",
 ] as const;
 
@@ -42,7 +41,6 @@ export const PLATFORM_ROLE_MATRIX: Record<PlatformRole, readonly PlatformPermiss
     "platform:audit:read_own",
     "platform:audit:read_all",
     "platform:moderators:manage",
-    "platform:billing:manage",
     "platform:users:manage",
   ],
 };

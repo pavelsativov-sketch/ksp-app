@@ -31,8 +31,8 @@ const EXPLICIT_NON_SESSION_HANDLERS = new Set([
   "POST src/app/api/agents/task/continue/route.ts",
   // Публичная проверка PIN-кода личной ссылки ученика (/my/[token], 256-битный токен + IP rate-limit)
   "POST src/app/api/my/[token]/pin/route.ts",
-  // Выведенный из эксплуатации маршрут демо-наполнения (всегда отдаёт 410)
-  "POST src/app/api/school/[id]/seed/route.ts",
+  // Отчёт о сбое из global-error.tsx (sendBeacon): без сессии, IP rate-limit, без PII
+  "POST src/app/api/client-error/route.ts",
 ]);
 
 const AUTH_PATTERNS = [

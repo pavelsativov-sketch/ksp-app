@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MathText, formatMathPlain } from "@/lib/math/render-math";
+import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import { LocaleSwitcher } from "@/components/i18n/locale-switcher";
 
 import {
   fetchQuizEvents,
@@ -21,8 +23,11 @@ import {
 import type { TaskAnswer } from "@/lib/ksp/tasks";
 
 type Phase = "name" | "lobby" | "question" | "submitted" | "reveal" | "ended";
+type Tr = (ru: string, kk: string) => string;
 
 export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
+  const { locale } = useUiLocale();
+  const tr: Tr = (ru, kk) => (locale === "kk" ? kk : ru);
   const [code, setCode] = useState(initialCode);
   const [name, setName] = useState("");
   // Идентификатор ученика сохраняется в sessionStorage по коду комнаты:
@@ -134,11 +139,11 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
 
   function join() {
     if (!/^\d{6}$/.test(code)) {
-      setError("Код должен состоять из 6 цифр");
+      setError(tr("Код должен состоять из 6 цифр", "Код 6 цифрдан тұруы керек"));
       return;
     }
     if (!name.trim()) {
-      setError("Введите имя");
+      setError(tr("Введите имя", "Атыңызды енгізіңіз"));
       return;
     }
     setError(null);
@@ -159,9 +164,10 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
       .catch((err: unknown) => {
         const status = err instanceof QuizHttpError ? err.status : 0;
         setError(
-          status === 404 ? "Квиз не найден. Проверьте код."
-            : status === 403 ? "Этот участник уже вошёл с другого устройства."
-            : "Не удалось войти: нет связи с сервером. Попробуйте ещё раз.",
+          status === 404 ? tr("Квиз не найден. Проверьте код.", "Квиз табылмады. Кодты тексеріңіз.")
+            : status === 403 ? tr("Этот участник уже вошёл с другого устройства.", "Бұл қатысушы басқа құрылғыдан кіріп қойған.")
+            : status === 429 ? tr("В комнате слишком много участников или запросов. Подождите минуту.", "Бөлмеде қатысушылар не сұраулар тым көп. Бір минут күтіңіз.")
+            : tr("Не удалось войти: нет связи с сервером. Попробуйте ещё раз.", "Кіру мүмкін болмады: сервермен байланыс жоқ. Қайта байқап көріңіз."),
         );
       })
       .finally(() => setJoining(false));
@@ -190,7 +196,7 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
     <>
       {offline && (
         <div role="status" className="fixed inset-x-0 top-0 z-50 bg-amber-100 px-4 py-2 text-center text-sm font-medium text-amber-900">
-          Нет связи с квизом, пробуем снова…
+          {tr("Нет связи с квизом, пробуем снова…", "Квизбен байланыс жоқ, қайта қосылып жатырмыз…")}
         </div>
       )}
       {view}
@@ -203,15 +209,20 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#211554] via-[#34227d] to-[#1d2754] p-4">
         <div className="w-full max-w-sm space-y-5 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-2xl">
+          <div className="flex justify-end">
+            <LocaleSwitcher locale={locale} />
+          </div>
           <div className="text-center">
-            <p className="editorial-kicker">Классный режим</p><h1 className="editorial-display mt-2 text-4xl">Live-квиз</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Введите код от учителя</p>
+            <p className="editorial-kicker">{tr("Классный режим", "Сынып режимі")}</p>
+            <h1 className="editorial-display mt-2 text-4xl">{tr("Live-квиз", "Live-квиз")}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{tr("Введите код от учителя", "Мұғалім берген кодты енгізіңіз")}</p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="code">Код комнаты</Label>
+            <Label htmlFor="code">{tr("Код комнаты", "Бөлме коды")}</Label>
             <Input
               id="code"
               inputMode="numeric"
+              autoComplete="off"
               maxLength={6}
               className="text-center tabular-nums text-2xl tracking-widest"
               value={code}
@@ -223,18 +234,22 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="name">Ваше имя</Label>
+            <Label htmlFor="name">{tr("Ваше имя", "Атыңыз")}</Label>
             <Input
               id="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Например, Алия К."
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !joining) join();
+              }}
+              placeholder={tr("Например, Алия К.", "Мысалы, Әлия Қ.")}
               maxLength={40}
             />
           </div>
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button onClick={join} disabled={joining} className="w-full">
-            {joining ? "Входим…" : "Войти"}
+            {joining && <Loader2 className="size-4 animate-spin" />}
+            {joining ? tr("Входим…", "Кіріп жатырмыз…") : tr("Войти", "Кіру")}
           </Button>
         </div>
       </div>
@@ -245,8 +260,8 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
     return (
       <CenterScreen>
         <Loader2 className="w-10 h-10 animate-spin text-violet-600 mb-3" />
-        <p className="text-lg font-medium">Привет, {name}!</p>
-        <p className="text-sm text-muted-foreground">Ждём начала квиза…</p>
+        <p className="text-lg font-medium">{tr(`Привет, ${name}!`, `Сәлем, ${name}!`)}</p>
+        <p className="text-sm text-muted-foreground">{tr("Ждём начала квиза…", "Квиздің басталуын күтудеміз…")}</p>
       </CenterScreen>
     );
   }
@@ -255,7 +270,7 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
     return (
       <CenterScreen>
         <Loader2 className="w-10 h-10 animate-spin text-indigo-600 mb-3" />
-        <p className="text-lg font-medium">Отправляем ответ…</p>
+        <p className="text-lg font-medium">{tr("Отправляем ответ…", "Жауап жіберілуде…")}</p>
       </CenterScreen>
     );
   }
@@ -263,10 +278,10 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
   if (phase === "submitted" && sendState === "failed") {
     return (
       <CenterScreen>
-        <p role="alert" className="text-lg font-medium text-red-700">Ответ не отправлен</p>
-        <p className="mb-3 text-sm text-slate-500">Проверьте интернет и повторите.</p>
+        <p role="alert" className="text-lg font-medium text-destructive">{tr("Ответ не отправлен", "Жауап жіберілмеді")}</p>
+        <p className="mb-3 text-sm text-muted-foreground">{tr("Проверьте интернет и повторите.", "Интернетті тексеріп, қайталаңыз.")}</p>
         <Button onClick={() => lastAnswerRef.current && sendAnswer(lastAnswerRef.current)}>
-          Повторить
+          {tr("Повторить", "Қайталау")}
         </Button>
       </CenterScreen>
     );
@@ -276,8 +291,8 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
     return (
       <CenterScreen>
         <CheckCircle2 className="w-12 h-12 text-emerald-600 mb-3" />
-        <p className="text-lg font-medium">Ответ отправлен</p>
-        <p className="text-sm text-muted-foreground">Ждём остальных…</p>
+        <p className="text-lg font-medium">{tr("Ответ отправлен", "Жауап жіберілді")}</p>
+        <p className="text-sm text-muted-foreground">{tr("Ждём остальных…", "Басқаларды күтудеміз…")}</p>
       </CenterScreen>
     );
   }
@@ -285,7 +300,7 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
   if (phase === "reveal") {
     return (
       <CenterScreen>
-        <p className="text-sm text-muted-foreground mb-2">Ответ</p>
+        <p className="text-sm text-muted-foreground mb-2">{tr("Ответ", "Жауап")}</p>
         <p className="text-lg font-semibold text-center text-emerald-700 max-w-md">
           {revealText ? <MathText text={revealText} /> : "—"}
         </p>
@@ -299,19 +314,19 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
     return (
       <CenterScreen>
         <Trophy className="w-12 h-12 text-warning mb-2" />
-        <p className="text-2xl font-bold mb-1">Квиз завершён</p>
+        <p className="text-2xl font-bold mb-1">{tr("Квиз завершён", "Квиз аяқталды")}</p>
         {myEntry ? (
           <>
             <p className="text-lg">
-              Ваше место: <span className="font-bold text-violet-700">#{myRank}</span>
+              {tr("Ваше место", "Сіздің орныңыз")}: <span className="font-bold text-violet-700">#{myRank}</span>
             </p>
-            <p className="text-sm text-muted-foreground">Очки: {myEntry.score}</p>
+            <p className="text-sm text-muted-foreground">{tr("Очки", "Ұпай")}: {myEntry.score}</p>
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">Ваши результаты не нашлись</p>
+          <p className="text-sm text-muted-foreground">{tr("Ваши результаты не нашлись", "Нәтижелеріңіз табылмады")}</p>
         )}
         <div className="mt-4 w-full max-w-sm">
-          <p className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Топ-5</p>
+          <p className="text-xs uppercase tracking-wider text-muted-foreground mb-2">{tr("Топ-5", "Үздік 5")}</p>
           <ul className="bg-surface border rounded-lg overflow-hidden">
             {leaderboard.slice(0, 5).map((e, i) => (
               <li
@@ -354,8 +369,8 @@ export function LiveQuizStudent({ initialCode }: { initialCode: string }) {
             </span>
           )}
         </div>
-        <div className="rounded-2xl border border-border bg-surface p-5 shadow-card"><p className="tabular-nums text-xs font-bold uppercase tracking-[0.1em] text-ink">Вопрос в работе</p><p className="mt-2 text-xl font-bold leading-snug text-foreground"><MathText text={currentQ.task.question} /></p></div>
-        <AnswerForm key={`${currentQ.index}-${currentQ.endsAt}`} task={currentQ.task} onSubmit={submit} />
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-card"><p className="tabular-nums text-xs font-bold uppercase tracking-[0.1em] text-ink">{tr(`Вопрос ${currentQ.index + 1}`, `Сұрақ ${currentQ.index + 1}`)}</p><p className="mt-2 text-xl font-bold leading-snug text-foreground"><MathText text={currentQ.task.question} /></p></div>
+        <AnswerForm key={`${currentQ.index}-${currentQ.endsAt}`} task={currentQ.task} onSubmit={submit} tr={tr} />
       </div>
     </div>
   );
@@ -375,9 +390,11 @@ function CenterScreen({ children }: { children: React.ReactNode }) {
 function AnswerForm({
   task,
   onSubmit,
+  tr,
 }: {
   task: PublicTask;
   onSubmit: (a: TaskAnswer) => void;
+  tr: Tr;
 }) {
   const [text, setText] = useState("");
   const [num, setNum] = useState("");
@@ -421,14 +438,14 @@ function AnswerForm({
             className="h-20 bg-emerald-600 hover:bg-emerald-700 text-white text-xl"
             onClick={() => onSubmit({ type: "TRUE_FALSE", selected: true })}
           >
-            Верно
+            {tr("Верно", "Дұрыс")}
           </Button>
           <Button
             size="lg"
             className="h-20 bg-red-600 hover:bg-red-700 text-white text-xl"
             onClick={() => onSubmit({ type: "TRUE_FALSE", selected: false })}
           >
-            Неверно
+            {tr("Неверно", "Қате")}
           </Button>
         </div>
       );
@@ -438,7 +455,7 @@ function AnswerForm({
           <Input
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Ваш ответ"
+            placeholder={tr("Ваш ответ", "Жауабыңыз")}
             autoFocus
           />
           <Button
@@ -446,7 +463,7 @@ function AnswerForm({
             onClick={() => onSubmit({ type: "SHORT_ANSWER", text })}
             className="w-full"
           >
-            Отправить
+            {tr("Отправить", "Жіберу")}
           </Button>
         </div>
       );
@@ -458,7 +475,7 @@ function AnswerForm({
               type="number"
               value={num}
               onChange={(e) => setNum(e.target.value)}
-              placeholder="Число"
+              placeholder={tr("Число", "Сан")}
               autoFocus
             />
             {task.unit && (
@@ -472,7 +489,7 @@ function AnswerForm({
             }
             className="w-full"
           >
-            Отправить
+            {tr("Отправить", "Жіберу")}
           </Button>
         </div>
       );
@@ -487,14 +504,14 @@ function AnswerForm({
               onChange={(e) =>
                 setFillers((prev) => prev.map((p, idx) => (idx === i ? e.target.value : p)))
               }
-              placeholder={`Пропуск ${i + 1}`}
+              placeholder={tr(`Пропуск ${i + 1}`, `Бос орын ${i + 1}`)}
             />
           ))}
           <Button
             onClick={() => onSubmit({ type: "FILL_BLANK", fillers })}
             className="w-full"
           >
-            Отправить
+            {tr("Отправить", "Жіберу")}
           </Button>
         </div>
       );
@@ -527,7 +544,7 @@ function AnswerForm({
             onClick={() => onSubmit({ type: "MATCHING", pairs })}
             className="w-full"
           >
-            Отправить
+            {tr("Отправить", "Жіберу")}
           </Button>
         </div>
       );
@@ -541,6 +558,7 @@ function AnswerForm({
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label={tr("Выше", "Жоғары")}
                 disabled={pos === 0}
                 onClick={() =>
                   setOrder((prev) => {
@@ -555,6 +573,7 @@ function AnswerForm({
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label={tr("Ниже", "Төмен")}
                 disabled={pos === order.length - 1}
                 onClick={() =>
                   setOrder((prev) => {
@@ -569,7 +588,7 @@ function AnswerForm({
             </div>
           ))}
           <Button onClick={() => onSubmit({ type: "ORDERING", order })} className="w-full">
-            Отправить
+            {tr("Отправить", "Жіберу")}
           </Button>
         </div>
       );

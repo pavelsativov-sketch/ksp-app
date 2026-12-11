@@ -10,7 +10,7 @@ import { callAiJson, RULES_KK, RULES_RU } from "./recommend";
 import { analyzeOutputSafety, sanitizeUntrustedDataText } from "@/lib/ai/guard";
 import { hardenSystemPrompt } from "@/lib/ai/safety-prompts";
 import { isEmergencyDisabled, logSecurityEvent } from "@/lib/security/emergency";
-import type { PerformanceRecord } from "./types";
+import { DEFAULT_THRESHOLDS, type PerformanceRecord, type Thresholds } from "./types";
 
 const MAX_PAIRS = 6;
 const TOP = 5;
@@ -21,7 +21,7 @@ export interface DataContext {
 }
 
 /** Факты по каждой паре «класс × предмет». Ученики — метками S1…, имена хранятся отдельно. */
-export function buildDataContext(records: PerformanceRecord[], lang: Lang): DataContext {
+export function buildDataContext(records: PerformanceRecord[], lang: Lang, th: Thresholds = DEFAULT_THRESHOLDS): DataContext {
   const kk = lang === "kk";
   const pairs = new Map<string, PerformanceRecord[]>();
   for (const r of records) {
@@ -39,15 +39,15 @@ export function buildDataContext(records: PerformanceRecord[], lang: Lang): Data
   const texts: { text: string; topic?: string }[] = [];
   for (const [key, rs] of [...pairs].slice(0, MAX_PAIRS)) {
     const [className, subject] = key.split("\u0001") as [string, string];
-    const sum = classSummary(rs);
+    const sum = classSummary(rs, th);
     const p = (v: number | null) => (v === null ? "—" : `${fmt(v)}%`);
     texts.push({
       text: kk
-        ? `${className}, ${subject}: ${sum.students} оқушы, орташа ${p(sum.avgPct)}, білім сапасы (≥70%) ${p(sum.qualityShare)}, кемінде бір олқылығы бар ${p(sum.gapShare)}; динамика ${fmt(sum.trend.slopePerWeek)} п.п./апта`
-        : `${className}, ${subject}: учеников ${sum.students}, средний ${p(sum.avgPct)}, качество знаний (≥70%) ${p(sum.qualityShare)}, хотя бы один пробел у ${p(sum.gapShare)}; динамика ${fmt(sum.trend.slopePerWeek)} п.п./нед`,
+        ? `${className}, ${subject}: ${sum.students} оқушы, орташа ${p(sum.avgPct)}, білім сапасы (≥${th.attention}%) ${p(sum.qualityShare)}, кемінде бір олқылығы бар ${p(sum.gapShare)}; динамика ${fmt(sum.trend.slopePerWeek)} п.п./апта`
+        : `${className}, ${subject}: учеников ${sum.students}, средний ${p(sum.avgPct)}, качество знаний (≥${th.attention}%) ${p(sum.qualityShare)}, хотя бы один пробел у ${p(sum.gapShare)}; динамика ${fmt(sum.trend.slopePerWeek)} п.п./нед`,
     });
-    for (const t of topicRanking(rs).slice(0, TOP)) texts.push({ text: topicStatFact(className, subject, t, lang), topic: t.topic });
-    for (const a of attentionList(rs).slice(0, TOP)) {
+    for (const t of topicRanking(rs, th).slice(0, TOP)) texts.push({ text: topicStatFact(className, subject, t, lang, th.gap), topic: t.topic });
+    for (const a of attentionList(rs, th).slice(0, TOP)) {
       const reasons = a.reasons.map((r) => {
         if (r.kind === "gaps") return (kk ? "олқылықтар: " : "пробелы: ") + r.topics.slice(0, 3).map((t) => `«${t.topic}» ${fmt(t.pct)}%`).join(", ");
         if (r.kind === "decline") return kk ? `төмендеу ${fmt(r.slopePerWeek)} п.п./апта, ${r.weeks} апта` : `снижение ${fmt(r.slopePerWeek)} п.п./нед за ${r.weeks} нед.`;
@@ -55,7 +55,7 @@ export function buildDataContext(records: PerformanceRecord[], lang: Lang): Data
       });
       texts.push({ text: `${className}, ${subject}, ${label(a.studentName)}: ${reasons.join("; ")}` });
     }
-    for (const g of miniGroups(rs).slice(0, 3)) {
+    for (const g of miniGroups(rs, 2, th).slice(0, 3)) {
       texts.push({
         text: kk
           ? `${className}, ${subject}, шағын топ «${g.topic}»: ${g.students.map((s) => label(s.studentName)).join(", ")} (орташа ${fmt(g.avgPct)}%)`
@@ -100,7 +100,18 @@ export function fallbackAnswer(ctx: DataContext, lang: Lang): AskResult {
   };
 }
 
+/** Ответ с подставленными именами вместо S1… — только для учителя; кэш хранит версию с метками. */
+export function withAskNames(labeled: AskResult, names: string[]): AskResult {
+  return { ...labeled, answer: restoreNames(labeled.answer, names), basedOn: withNames(labeled.basedOn, names) };
+}
+
 export async function askAssistant(question: string, ctx: DataContext, lang: Lang): Promise<AskResult> {
+  return withAskNames(await askAssistantLabeled(question, ctx, lang), ctx.names);
+}
+
+/** Ответ ИИ с метками S1… (без ФИО). */
+export async function askAssistantLabeled(question: string, ctx: DataContext, lang: Lang): Promise<AskResult> {
+  const fallback = (): AskResult => ({ ...fallbackAnswer(ctx, lang), basedOn: ctx.facts.slice(0, 4) });
   if (!ctx.facts.length) {
     return {
       answer: lang === "kk" ? "Әзірге деректер жоқ: алдымен бағаларды жүктеңіз." : "Данных пока нет: сначала загрузите оценки.",
@@ -110,9 +121,7 @@ export async function askAssistant(question: string, ctx: DataContext, lang: Lan
       removedSentences: 0,
     };
   }
-  if (await isEmergencyDisabled("aiAnalytics")) {
-    return fallbackAnswer(ctx, lang);
-  }
+  if (await isEmergencyDisabled("aiAnalytics")) return fallback();
   // Санитизируем текст фактов от косвенных инъекций (например, из ячеек Excel/CSV) и передаём строго как JSON-данные.
   const safeFacts = ctx.facts.map((f) => ({
     id: f.id,
@@ -142,21 +151,20 @@ ${payload}
       }
       return { answer: outCheck.sanitized, basedOn: [], source: "ai", outOfScope: true, removedSentences: guarded.removed };
     }
-    if (!guarded.text || !basedOn.length) return fallbackAnswer(ctx, lang);
-    const restored = restoreNames(guarded.text, ctx.names);
-    const outCheck = analyzeOutputSafety(restored, lang);
+    if (!guarded.text || !basedOn.length) return fallback();
+    const outCheck = analyzeOutputSafety(guarded.text, lang);
     if (!outCheck.safe) {
       void logSecurityEvent({ eventType: "ai_output_blocked", severity: "warn", endpoint: "/api/performance/ask", meta: { reason: outCheck.reason ?? "filtered" } });
     }
     return {
       answer: outCheck.sanitized,
-      basedOn: outCheck.safe ? withNames(basedOn, ctx.names) : [],
+      basedOn: outCheck.safe ? basedOn : [],
       source: "ai",
       outOfScope: false,
       removedSentences: guarded.removed,
     };
   } catch (error) {
     console.error("[performance] assistant AI failed:", error instanceof Error ? error.message : error);
-    return fallbackAnswer(ctx, lang);
+    return fallback();
   }
 }

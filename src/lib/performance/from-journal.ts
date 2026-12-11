@@ -8,7 +8,7 @@ import type { JournalEntryDoc, JournalStudentDoc } from "@/lib/journal";
 import type { AttendanceRecord, CurriculumDoc, GradeRecord } from "@/lib/school-analytics";
 import { schoolIdFor } from "./ingest";
 import { notifyGapsAfterImport } from "./notify";
-import { deleteRecords, MAX_IMPORT_ROWS, normalizeRecord, saveRecords } from "./repo";
+import { dedupeKeyOf, MAX_IMPORT_ROWS, normalizeRecord, saveRecords } from "./repo";
 import type { AttendanceMark, PerformanceRecord } from "./types";
 
 export const NO_TOPIC = "Тема не указана";
@@ -106,11 +106,12 @@ const SCHOOL_ATTENDANCE: Partial<Record<AttendanceRecord["status"], AttendanceMa
 /** Пропуск/опоздание из школьной посещаемости; «присутствовал» не переносим — как и личный журнал. */
 export function schoolAttendanceToRecord(
   ownerId: string,
-  a: Pick<AttendanceRecord, "student_id" | "student_name" | "class_name" | "subject" | "status" | "date" | "school_id">,
+  a: Pick<AttendanceRecord, "student_id" | "student_name" | "class_name" | "subject" | "status" | "date" | "school_id"> & { reason?: string | null },
   studentName: string | null | undefined,
   topics: Map<string, string>,
 ): PerformanceRecord | null {
-  const mark = SCHOOL_ATTENDANCE[a.status];
+  // Копия журнала «болел» хранится как уважительная причина с reason "sick" — возвращаем «болел».
+  const mark = a.status === "absent_excused" && a.reason === "sick" ? "sick" : SCHOOL_ATTENDANCE[a.status];
   if (!mark || !a.subject) return null;
   return normalizeRecord({
     ownerId,
@@ -142,7 +143,7 @@ export interface JournalSyncResult {
 }
 
 /**
- * Пересобирает записи источника "manual" учителя из журнала Mekty и школьных оценок.
+ * Синхронизирует записи источника "manual" учителя с журналом Mekty и школьными оценками.
  * Уведомление о пробелах дедуплицируется по содержанию — повторная синхронизация без
  * новых пробелов ничего не присылает.
  */
@@ -152,8 +153,8 @@ export async function syncJournalForOwner(ownerId: string): Promise<JournalSyncR
     db.collection<JournalStudentDoc>(COL.journalStudents).find({ owner_id: ownerId }).limit(MAX_IMPORT_ROWS).toArray(),
     db.collection<JournalEntryDoc>(COL.journalEntries).find({ owner_id: ownerId }).limit(MAX_IMPORT_ROWS).toArray(),
     db.collection<CurriculumDoc>(COL.curriculum).find({ teacher_id: ownerId }).limit(200).toArray(),
-    db.collection<GradeRecord>(COL.schoolGrades).find({ teacher_id: ownerId }).limit(MAX_IMPORT_ROWS).toArray(),
-    db.collection<AttendanceRecord>(COL.attendance)
+    db.collection<GradeRecord & { journal_student_id?: string | null }>(COL.schoolGrades).find({ teacher_id: ownerId }).limit(MAX_IMPORT_ROWS).toArray(),
+    db.collection<AttendanceRecord & { journal_student_id?: string | null; reason?: string | null }>(COL.attendance)
       .find({ recorded_by: ownerId, status: { $ne: "present" } })
       .limit(MAX_IMPORT_ROWS)
       .toArray(),
@@ -170,8 +171,10 @@ export async function syncJournalForOwner(ownerId: string): Promise<JournalSyncR
     })
     .filter((r): r is PerformanceRecord => r !== null);
 
-  const ownGrades = grades.filter((g) => !(g.type === "current" && journalKeys.has(mirrorKey(g.student_id, g.subject, g.date))));
-  const ownAttendance = attendance.filter((a) => !journalKeys.has(mirrorKey(a.student_id, a.subject ?? "", a.date)));
+  // Копии журнала теперь пишутся с id ученика школы; id журнала — в journal_student_id.
+  const journalIdOf = (d: { student_id: string; journal_student_id?: string | null }) => d.journal_student_id ?? d.student_id;
+  const ownGrades = grades.filter((g) => !(g.type === "current" && journalKeys.has(mirrorKey(journalIdOf(g), g.subject, g.date))));
+  const ownAttendance = attendance.filter((a) => !journalKeys.has(mirrorKey(journalIdOf(a), a.subject ?? "", a.date)));
   const schoolIds = [...new Set([...ownGrades, ...ownAttendance].map((g) => g.student_id))]
     .map(toObjectId)
     .filter((id): id is NonNullable<typeof id> => id !== null);
@@ -191,9 +194,15 @@ export async function syncJournalForOwner(ownerId: string): Promise<JournalSyncR
     .filter((r): r is PerformanceRecord => r !== null);
 
   const records = [...journal, ...gradeRecords, ...attendanceRecords].slice(0, MAX_IMPORT_ROWS);
-  const deleted = await deleteRecords(ownerId, { source: "manual" });
+  // Диф вместо «удалить всё и вставить»: обновляем текущие, удаляем только записи,
+  // чей источник (оценка журнала/школы) исчез или изменился до неузнаваемости.
   const saved = await saveRecords(ownerId, records);
-  void notifyGapsAfterImport(ownerId, records);
+  const keep = records.map(dedupeKeyOf);
+  const deleted = (
+    await db.collection(COL.performanceResults).deleteMany({ owner_id: ownerId, source: "manual", dedupe_key: { $nin: keep } })
+  ).deletedCount;
+  await saveSyncMarker(ownerId, await sourceCounts(ownerId));
+  if (saved.saved || deleted) void notifyGapsAfterImport(ownerId, records);
   return {
     journal: journal.length,
     schoolGrades: gradeRecords.length,
@@ -204,19 +213,54 @@ export async function syncJournalForOwner(ownerId: string): Promise<JournalSyncR
   };
 }
 
-/** Дешёвая проверка для панели: есть ли в журнале/школьных оценках изменения позже последней синхронизации. */
+interface SourceCounts {
+  entries: number;
+  grades: number;
+  attendance: number;
+}
+
+/** Число исходных записей: удаление оценки в журнале/школе меняет счётчик — так видны удаления. */
+async function sourceCounts(ownerId: string): Promise<SourceCounts> {
+  const db = await getDb();
+  const [entries, grades, attendance] = await Promise.all([
+    db.collection(COL.journalEntries).countDocuments({ owner_id: ownerId }),
+    db.collection(COL.schoolGrades).countDocuments({ teacher_id: ownerId }),
+    db.collection(COL.attendance).countDocuments({ recorded_by: ownerId, status: { $ne: "present" } }),
+  ]);
+  return { entries, grades, attendance };
+}
+
+interface SyncMarkerDoc {
+  _id: string;
+  journal_sync?: SourceCounts & { at: Date };
+}
+
+async function saveSyncMarker(ownerId: string, counts: SourceCounts): Promise<void> {
+  await (await getDb())
+    .collection<SyncMarkerDoc>(COL.performanceSettings)
+    .updateOne({ _id: ownerId }, { $set: { journal_sync: { ...counts, at: new Date() } } }, { upsert: true });
+}
+
+/**
+ * Дешёвая проверка для панели (без пересборки): есть ли в журнале/школьных оценках
+ * новые, изменённые или удалённые записи после последней синхронизации.
+ */
 export async function journalHasNewGrades(ownerId: string): Promise<boolean> {
   const db = await getDb();
-  const last = await db
-    .collection<{ updated_at: Date }>(COL.performanceResults)
-    .find({ owner_id: ownerId, source: "manual" }, { projection: { updated_at: 1 } })
-    .sort({ updated_at: -1 })
-    .limit(1)
-    .next();
-  const since = last?.updated_at ?? new Date(0);
-  const [entry, grade] = await Promise.all([
+  const marker = await db.collection<SyncMarkerDoc>(COL.performanceSettings).findOne({ _id: ownerId }, { projection: { journal_sync: 1 } });
+  const last = marker?.journal_sync;
+  const since = last?.at ?? new Date(0);
+  const [entry, grade, attendance, counts] = await Promise.all([
     db.collection(COL.journalEntries).findOne({ owner_id: ownerId, updated_at: { $gt: since } }, { projection: { _id: 1 } }),
-    db.collection(COL.schoolGrades).findOne({ teacher_id: ownerId, created_at: { $gt: since } }, { projection: { _id: 1 } }),
+    // У school_grades нет updated_at у части записей (их пишут и школьные страницы) — смотрим и created_at.
+    db.collection(COL.schoolGrades).findOne(
+      { teacher_id: ownerId, $or: [{ created_at: { $gt: since } }, { updated_at: { $gt: since } }] },
+      { projection: { _id: 1 } },
+    ),
+    db.collection(COL.attendance).findOne({ recorded_by: ownerId, created_at: { $gt: since } }, { projection: { _id: 1 } }),
+    sourceCounts(ownerId),
   ]);
-  return Boolean(entry || grade);
+  if (entry || grade || attendance) return true;
+  if (!last) return counts.entries + counts.grades + counts.attendance > 0;
+  return counts.entries !== last.entries || counts.grades !== last.grades || counts.attendance !== last.attendance;
 }

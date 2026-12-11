@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { requireSchoolAccess } from "@/lib/school";
 import { getActiveSchool, formatSchoolSubtitle } from "@/lib/school/active";
 import { hasSchoolPermission } from "@/lib/school/role-matrix";
-import { getSchoolOverview } from "@/lib/school-analytics";
+import { getSchoolOverview, issueText } from "@/lib/school-analytics";
 import { getTeacherJournalAnalytics } from "@/lib/journal";
 import { getDict } from "@/lib/i18n/server";
 import { PersonalSchoolDashboard } from "@/components/school/personal-school-views";
@@ -14,8 +14,8 @@ import { AlertCircle, AlertTriangle, GraduationCap, School, Users, ClipboardChec
 export const dynamic = "force-dynamic";
 
 /**
- * Дашборд школы на реальных данных: посещаемость, качество знаний,
- * прогресс КТП и ВШК агрегируются из коллекций (см. getSchoolOverview).
+ * Дашборд школы на реальных данных: посещаемость, качество знаний и
+ * прогресс КТП агрегируются из коллекций (см. getSchoolOverview).
  * Если школа не подключена — показывается личная сводка учителя по его классам и Электронному журналу.
  */
 export default async function SchoolDashboardPage() {
@@ -36,7 +36,7 @@ export default async function SchoolDashboardPage() {
   }
   if (!hasSchoolPermission(member.role, member.granted_permissions, "school:reports:read")) {
     const personal = await getTeacherJournalAnalytics(user.id);
-    return <PersonalSchoolDashboard data={personal} />;
+    return <PersonalSchoolDashboard data={personal} inSchool />;
   }
   const overview = await getSchoolOverview(schoolId);
 
@@ -83,8 +83,14 @@ export default async function SchoolDashboardPage() {
           {/* Ключевые показатели */}
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <MetricCard href="/school/attendance" title={isKk ? "Қатысу · 60 күн" : "Посещаемость · 60 дней"} value={pct(overview.attendanceRate)} icon={<Users className="size-4" />} />
-            <MetricCard href="/school/quality" title={isKk ? "Білім сапасы" : "Качество знаний"} value={pct(overview.qualityScore)} icon={<GraduationCap className="size-4" />} />
-            <MetricCard href="/school/vsk" title={isKk ? "МШБ орташа балы" : "Средний балл ВШК"} value={overview.vskAverage === null ? "—" : `${Math.round(overview.vskAverage)}/100`} icon={<ClipboardCheck className="size-4" />} />
+            <MetricCard
+              href="/school/quality"
+              title={isKk ? "Білім сапасы" : "Качество знаний"}
+              hint={isKk ? "Орташа бағасы «4» және «5» (10-дан ≥ 7) оқушылар үлесі" : "Доля учащихся со средним на «4» и «5» (≥ 7 из 10)"}
+              value={pct(overview.qualityScore)}
+              icon={<GraduationCap className="size-4" />}
+            />
+            <MetricCard href="/school/curriculum" title={isKk ? "КТЖ орындалуы" : "Выполнение КТП"} value={pct(overview.curriculumProgress)} icon={<ClipboardCheck className="size-4" />} />
           </div>
 
           {/* Проблемы и предупреждения */}
@@ -97,12 +103,12 @@ export default async function SchoolDashboardPage() {
                 )}
                 {overview.issues.map((i, idx) => (
                   <p key={idx} className="flex items-start gap-2 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-700">
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" /> {i.description}
+                    <AlertCircle className="mt-0.5 size-4 shrink-0" /> {issueText(i, locale)}
                   </p>
                 ))}
                 {overview.warnings.map((i, idx) => (
                   <p key={idx} className="flex items-start gap-2 rounded-lg border border-warning/40/30 bg-warning/5 px-3 py-2 text-sm text-warning">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {i.description}
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {issueText(i, locale)}
                   </p>
                 ))}
               </CardContent>
@@ -113,12 +119,12 @@ export default async function SchoolDashboardPage() {
                 <Tile href="/school/attendance" label={isKk ? "Қатысу" : "Посещаемость"} />
                 <Tile href="/school/quality" label={isKk ? "Үлгерім" : "Успеваемость"} />
                 <Tile href="/school/curriculum" label={isKk ? "КТЖ" : "КТП"} />
-                <Tile href="/school/vsk" label={isKk ? "МШБ" : "ВШК"} />
+                <Tile href="/school/vsk" label={isKk ? "МІБ анықтамалары" : "Справки ВШК"} />
                 <Tile href="/school/students" label={isKk ? "Оқушылар" : "Ученики"} />
                 <Tile href="/school/classes" label={isKk ? "Сыныптар" : "Классы"} />
                 <Tile href="/school/teachers" label={isKk ? "Педагогтер" : "Педагоги"} />
                 <Tile href="/school/approvals" label={isKk ? "Келісу" : "Согласование"} />
-                <Tile href="/school/reports" label={isKk ? "Есептер" : "Отчёты"} />
+                <Tile href="/school/reports" label={isKk ? "Мектеп есебі" : "Отчёт школы"} />
                 <Tile href="/analytics" label={isKk ? "Үлгерім талдауы" : "Аналитика успеваемости"} />
               </CardContent>
             </Card>
@@ -165,13 +171,14 @@ function Stat({ icon, label, value, href }: { icon: React.ReactNode; label: stri
   );
 }
 
-function MetricCard({ href, title, value, icon }: { href: string; title: string; value: string; icon: React.ReactNode }) {
+function MetricCard({ href, title, hint, value, icon }: { href: string; title: string; hint?: string; value: string; icon: React.ReactNode }) {
   return (
     <Link href={href} className="group">
-      <Card className="transition-colors group-hover:border-primary/40">
+      <Card className="h-full transition-colors group-hover:border-primary/40">
         <CardHeader className="pb-1">
           <CardDescription className="flex items-center gap-1.5">{icon} {title}</CardDescription>
           <CardTitle className="text-2xl">{value}</CardTitle>
+          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
         </CardHeader>
       </Card>
     </Link>

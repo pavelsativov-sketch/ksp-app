@@ -113,7 +113,7 @@
 .oral { margin: 2px 0 0; padding: 6px 12px; font-size: 14px; font-weight: 700; color: #3d3f73; border-radius: 9px; background: #eef0ff; }
 
 /* Лист с ответами: красная ручка учителя поверх того же листа. */
-.key { color: #e3262e; font-family: var(--font-lora), Georgia, serif; font-style: italic; font-weight: 700; }
+.key { color: #e3262e; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; }
 .keyLine { margin: 6px 0 0; font-size: 14px; line-height: 1.4; }
 .correct { outline: 2.5px solid #e3262e; outline-offset: 1px; }
 .correct .letter { background: #e3262e; }

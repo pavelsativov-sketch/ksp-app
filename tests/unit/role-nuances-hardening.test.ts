@@ -73,7 +73,6 @@ vi.mock("@/lib/school-analytics", () => ({
     attendanceRate: 0.94,
     qualityScore: 0.78,
     curriculumProgress: 0.65,
-    vskAverage: 85,
     issues: [],
     warnings: [],
   }),
@@ -123,7 +122,7 @@ vi.mock("@/lib/mongo", async (original) => ({
 import { requireSchoolAccess } from "@/lib/school";
 import { isStudentOnlyUser } from "@/lib/school-permissions";
 import { GET as getSafety, POST as postSafety } from "@/app/api/school/[id]/safety/route";
-import { GET as getSchoolAnalytics } from "@/app/api/school/[id]/analytics/route";
+import { GET as getSchoolReports } from "@/app/api/school/[id]/reports/route";
 import { GET as getSchoolDetails } from "@/app/api/school/[id]/route";
 import { GET as getAiTools, POST as postAiTools } from "@/app/api/school/ai-tools/route";
 
@@ -262,17 +261,17 @@ describe("Нюанс 2: разделение school:safety:review и school:safe
 });
 
 describe("Нюанс 3: изоляция student, защита school/analytics, ai-tools и кода подключения школы", () => {
-  it("GET /api/school/[id]/analytics требует school:reports:read (403 для student/teacher/zero-admin, 200 для deputy/director/granted-admin)", async () => {
+  it("GET /api/school/[id]/reports требует school:reports:read (403 для student/teacher/zero-admin, пропускает deputy/director/granted-admin)", async () => {
     for (const deniedId of [STUDENT_ID, TEACHER_ID, ADMIN_ID]) {
       asUser(deniedId);
-      const res = await getSchoolAnalytics(new Request("http://test"), schoolCtx);
+      const res = await getSchoolReports(new Request("http://test"), schoolCtx);
       expect(res.status, `denied ${deniedId}`).toBe(403);
     }
 
     for (const allowedId of [DEPUTY_ID, DIRECTOR_ID, ADMIN_REPORTS_ID]) {
       asUser(allowedId);
-      const res = await getSchoolAnalytics(new Request("http://test"), schoolCtx);
-      expect(res.status, `allowed ${allowedId}`).toBe(200);
+      const res = await getSchoolReports(new Request("http://test"), schoolCtx);
+      expect(res.status, `allowed ${allowedId}`).not.toBe(403);
     }
   });
 

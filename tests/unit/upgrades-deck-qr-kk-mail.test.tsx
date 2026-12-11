@@ -152,13 +152,11 @@ describe("Wave 4: Production Mail & Notifications", () => {
     expect(blockedCta).not.toContain("javascript:");
   });
 
-  it("provides RU and KK notification copy for all admin and billing events", () => {
+  it("provides RU and KK notification copy for all admin events", () => {
     for (const kind of [
-      "admin_lead_pro",
       "admin_lead_school",
       "admin_password_reset",
       "admin_feedback",
-      "plan_activated",
       "school_invite",
     ] as const) {
       expect(notificationCopy.ru.kinds[kind]).toBeTruthy();

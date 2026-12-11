@@ -58,7 +58,13 @@ export async function POST(request: Request) {
   if (!rl.ok) {
     return new Response(
       `data: ${JSON.stringify({ type: "error", error: "Превышен лимит запросов. Попробуйте позже." })}\n\n`,
-      { status: 429, headers: { "Content-Type": "text/event-stream" } },
+      {
+        status: 429,
+        headers: {
+          "Content-Type": "text/event-stream",
+          "Retry-After": String(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000))),
+        },
+      },
     );
   }
 

@@ -25,7 +25,7 @@ const REASON_CLASS: Record<AttentionReason["kind"], string> = {
   absences: "bg-muted text-muted-foreground",
 };
 
-export function AttentionList({ items, studentQuery, isKk }: { items: AttentionItem[]; studentQuery: string; isKk: boolean }) {
+export function AttentionList({ items, refs, studentQuery, isKk }: { items: AttentionItem[]; refs: Record<string, string>; studentQuery: string; isKk: boolean }) {
   if (!items.length) {
     return <p className="text-sm text-muted-foreground">{isKk ? "Төмендеу, олқылық не қалдыру белгілері жоқ." : "Признаков снижения, пробелов или пропусков не найдено."}</p>;
   }
@@ -33,7 +33,7 @@ export function AttentionList({ items, studentQuery, isKk }: { items: AttentionI
     <ul className="divide-y divide-line">
       {items.map((it) => (
         <li key={it.studentKey} className="py-2 first:pt-0 last:pb-0">
-          <Link href={`/analytics/student/${encodeURIComponent(it.studentKey)}${studentQuery}`} className="text-sm font-semibold hover:text-primary hover:underline">
+          <Link href={`/analytics/student/${refs[it.studentKey]}${studentQuery}`} className="text-sm font-semibold hover:text-primary hover:underline">
             {it.studentName}
           </Link>
           <div className="mt-1 flex flex-wrap gap-1.5">

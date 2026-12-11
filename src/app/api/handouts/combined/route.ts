@@ -6,9 +6,9 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { generateHandout } from "@/lib/handouts/generate";
 import { buildCombinedDocx } from "@/lib/handouts/docx";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { handoutQuota, quotaErrorResponse } from "@/lib/ai/quota-bridge";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
+import { saveToOwnedPlan } from "@/lib/materials/plan-materials";
 
 export const runtime = "nodejs";
 
@@ -26,6 +26,8 @@ const bodySchema = z.object({
   memosCount: z.coerce.number().int().min(3).max(30).default(12),
   withImages: optionalBooleanFlag,
   kspContext: handoutKspContextSchema.optional(),
+  /** Урок, в который ложатся оба материала: так они видны в комплекте и в «Моих материалах». */
+  planId: z.string().trim().max(64).optional(),
 });
 
 export async function POST(request: Request) {
@@ -72,8 +74,12 @@ export async function POST(request: Request) {
     if (worksheet.kind !== "worksheet" || memos.kind !== "flashcards") {
       throw new Error("Unexpected handout kinds");
     }
-    const watermark = await resolveWatermark(auth.user);
-    const buffer = await buildCombinedDocx([worksheet, memos], { watermark });
+    const buffer = await buildCombinedDocx([worksheet, memos]);
+    // Word-файл комплекта общий, поэтому в урок кладём сами материалы: docx соберётся при открытии.
+    await Promise.all([
+      saveToOwnedPlan({ planId: parsed.data.planId, ownerId: auth.user.id, kind: "worksheet", title: worksheet.title, payload: { handout: worksheet } }),
+      saveToOwnedPlan({ planId: parsed.data.planId, ownerId: auth.user.id, kind: "flashcards", title: memos.title, payload: { handout: memos } }),
+    ]);
     delivered = true;
     return NextResponse.json(
       { worksheet, memos, docxBase64: buffer.toString("base64") },

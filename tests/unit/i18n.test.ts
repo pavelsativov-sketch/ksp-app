@@ -32,8 +32,6 @@ describe("i18n dictionaries", () => {
     expect(kk.nav.library).not.toBe(ru.nav.library);
     expect(kk.landing.heroA).not.toBe(ru.landing.heroA);
     expect(kk.landing.createNew).not.toBe(ru.landing.createNew);
-    expect(kk.pricing.titleA).not.toBe(ru.pricing.titleA);
-    expect(kk.pricing.lead).not.toBe(ru.pricing.lead);
     expect(kk.dashboard.title).not.toBe(ru.dashboard.title);
     expect(kk.library.title).not.toBe(ru.library.title);
     expect(kk.auth.loginTitle).not.toBe(ru.auth.loginTitle);

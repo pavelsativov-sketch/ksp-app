@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getKit } from "@/lib/kits";
 import { buildCombinedDocx, buildHandoutDocx } from "@/lib/handouts/docx";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 import type { Handout } from "@/lib/handouts/types";
 
@@ -30,11 +29,10 @@ export async function GET(
   if (handouts.length === 0) return NextResponse.json({ error: "Комплект пуст" }, { status: 404 });
   const all: Handout[] = kit.extra ? [...handouts, kit.extra] : handouts;
 
-  const watermark = await resolveWatermark(user);
   // Несколько материалов — единый документ (памятки с новой страницы).
   const buffer = all.length > 1
-    ? await buildCombinedDocx(all, { watermark, includeAnswers })
-    : await buildHandoutDocx(all[0]!, { watermark, includeAnswers });
+    ? await buildCombinedDocx(all, { includeAnswers })
+    : await buildHandoutDocx(all[0]!, { includeAnswers });
 
   const filename = `Комплект — ${kit.title}.docx`.replace(/[^\p{L}\p{N}_\-. ]/gu, "_");
   return new NextResponse(new Uint8Array(buffer), {

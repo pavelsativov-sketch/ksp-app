@@ -11,6 +11,7 @@ import {
   verifyRecommendations,
 } from "./explain";
 import { studentKeyOf, type PerformanceKind, type PerformanceRecord } from "./types";
+import { keepFocusItems } from "./recommend";
 
 function rec(studentName: string, topic: string, scorePct: number, date: string, kind: PerformanceKind = "current"): PerformanceRecord {
   return { ownerId: "t1", className: "7А", subject: "Математика", studentName, studentKey: studentKeyOf(studentName), topic, kind, scorePct, date, source: "demo" };
@@ -99,8 +100,7 @@ describe("fallback recommendations", () => {
 });
 
 describe("recommendation focus", () => {
-  it("keeps only weak or root-cause topics, root first, and renumbers priority", async () => {
-    const { keepFocusItems } = await import("./recommend");
+  it("keeps only weak or root-cause topics, root first, and renumbers priority", () => {
     const items = [
       { topic: "Обыкновенные дроби", priority: 1 },
       { topic: "уравнения", priority: 2 },

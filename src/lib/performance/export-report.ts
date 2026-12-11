@@ -1,6 +1,6 @@
 import type { CsvValue } from "@/lib/school-report-export";
 import { classSummary, masteryByStudent, studentProfile, topicRanking } from "./engine";
-import type { MasteryLevel, PerformanceRecord } from "./types";
+import { DEFAULT_THRESHOLDS, type MasteryLevel, type PerformanceRecord, type Thresholds } from "./types";
 import type { XlsxSheet } from "./xlsx";
 
 /** Листы выгрузки (Excel/CSV) для класса или одного ученика. Только записи самого учителя. */
@@ -10,20 +10,20 @@ const L = {
   ru: {
     summary: "Сводка", topics: "Темы", students: "Ученики", evidence: "Оценки",
     metric: "Показатель", value: "Значение", cls: "Класс", subject: "Предмет", all: "все",
-    nStudents: "Учеников", nTopics: "Тем", nRecords: "Записей", avg: "Средний %", quality: "Качество знаний (≥70%), %",
-    gapShare: "Доля учеников с пробелами (<50%), %", slope: "Динамика, п.п. в неделю", delta: "Изменение за период, п.п.",
+    nStudents: "Учеников", nTopics: "Тем", nRecords: "Записей", avg: "Средний %", quality: (a: number) => `Качество знаний (≥${a}%), %`,
+    gapShare: (g: number) => `Доля учеников с пробелами (<${g}%), %`, slope: "Динамика, п.п. в неделю", delta: "Изменение за период, п.п.",
     absences: "Пропуски без уважительной причины", student: "Ученик", overall: "Итог %", topic: "Тема", level: "Уровень",
-    below: "Ниже 50%, учеников", belowShare: "Ниже 50%, доля %", first: "Первая дата", classAvg: "Среднее класса %",
+    below: (g: number) => `Ниже ${g}%, учеников`, belowShare: (g: number) => `Ниже ${g}%, доля %`, first: "Первая дата", classAvg: "Среднее класса %",
     count: "Оценок", date: "Дата", kind: "Вид работы", pct: "%", source: "Источник", ref: "Ссылка на источник",
     levels: { gap: "пробел", attention: "на грани", ok: "норма", strong: "отлично" },
   },
   kk: {
     summary: "Жиынтық", topics: "Тақырыптар", students: "Оқушылар", evidence: "Бағалар",
     metric: "Көрсеткіш", value: "Мәні", cls: "Сынып", subject: "Пән", all: "барлығы",
-    nStudents: "Оқушы", nTopics: "Тақырып", nRecords: "Жазба", avg: "Орташа %", quality: "Білім сапасы (≥70%), %",
-    gapShare: "Олқылығы бар оқушылар (<50%), %", slope: "Динамика, аптасына т.б.", delta: "Кезеңдегі өзгеріс, т.б.",
+    nStudents: "Оқушы", nTopics: "Тақырып", nRecords: "Жазба", avg: "Орташа %", quality: (a: number) => `Білім сапасы (≥${a}%), %`,
+    gapShare: (g: number) => `Олқылығы бар оқушылар (<${g}%), %`, slope: "Динамика, аптасына т.б.", delta: "Кезеңдегі өзгеріс, т.б.",
     absences: "Себепсіз жіберілген сабақ", student: "Оқушы", overall: "Қорытынды %", topic: "Тақырып", level: "Деңгей",
-    below: "50%-дан төмен, оқушы", belowShare: "50%-дан төмен, үлес %", first: "Алғашқы күн", classAvg: "Сынып орташасы %",
+    below: (g: number) => `${g}%-дан төмен, оқушы`, belowShare: (g: number) => `${g}%-дан төмен, үлес %`, first: "Алғашқы күн", classAvg: "Сынып орташасы %",
     count: "Баға саны", date: "Күні", kind: "Жұмыс түрі", pct: "%", source: "Дереккөз", ref: "Дереккөзге сілтеме",
     levels: { gap: "олқылық", attention: "шекте", ok: "қалыпты", strong: "өте жақсы" },
   },
@@ -37,7 +37,12 @@ export interface ExportScope {
   studentKey?: string;
 }
 
-export function buildExportSheets(records: PerformanceRecord[], scope: ExportScope, locale: ExportLocale): XlsxSheet[] | null {
+export function buildExportSheets(
+  records: PerformanceRecord[],
+  scope: ExportScope,
+  locale: ExportLocale,
+  th: Thresholds = DEFAULT_THRESHOLDS,
+): XlsxSheet[] | null {
   const t = L[locale];
   const head: CsvValue[][] = [
     [t.metric, t.value],
@@ -46,7 +51,7 @@ export function buildExportSheets(records: PerformanceRecord[], scope: ExportSco
   ];
 
   if (scope.studentKey) {
-    const p = studentProfile(records, scope.studentKey);
+    const p = studentProfile(records, scope.studentKey, th);
     if (!p) return null;
     return [
       {
@@ -78,10 +83,10 @@ export function buildExportSheets(records: PerformanceRecord[], scope: ExportSco
     ];
   }
 
-  const s = classSummary(records);
+  const s = classSummary(records, th);
   if (!s.records) return null;
-  const ranking = topicRanking(records);
-  const students = masteryByStudent(records);
+  const ranking = topicRanking(records, th);
+  const students = masteryByStudent(records, th);
   const topicOrder = [...ranking].sort((a, b) => a.firstDate.localeCompare(b.firstDate)).map((x) => x.topic);
   return [
     {
@@ -92,8 +97,8 @@ export function buildExportSheets(records: PerformanceRecord[], scope: ExportSco
         [t.nTopics, s.topics],
         [t.nRecords, s.records],
         [t.avg, s.avgPct],
-        [t.quality, s.qualityShare],
-        [t.gapShare, s.gapShare],
+        [t.quality(th.attention), s.qualityShare],
+        [t.gapShare(th.gap), s.gapShare],
         [t.slope, s.trend.slopePerWeek],
         [t.delta, s.trend.deltaPct],
         [t.absences, s.attendance.absent],
@@ -102,7 +107,7 @@ export function buildExportSheets(records: PerformanceRecord[], scope: ExportSco
     {
       name: t.topics,
       rows: [
-        [t.topic, t.avg, t.level, t.nStudents, t.below, t.belowShare, t.first],
+        [t.topic, t.avg, t.level, t.nStudents, t.below(th.gap), t.belowShare(th.gap), t.first],
         ...ranking.map((x) => [x.topic, x.avgPct, lvl(locale, x.level), x.studentsTotal, x.studentsBelowGap, x.shareBelowGap, x.firstDate]),
       ],
     },

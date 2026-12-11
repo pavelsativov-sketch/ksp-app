@@ -149,7 +149,7 @@ function useFakeDb(room: Record<string, unknown> | null, sink?: { events: Array<
 
 interface RoomState {
   students?: Record<string, { name?: string; score?: number; answered?: number; tokenHash?: string }>;
-  answers?: Record<string, Record<string, boolean>>;
+  answers?: Record<string, Record<string, boolean | 0 | 1>>;
   [key: string]: unknown;
 }
 
@@ -278,7 +278,8 @@ describe("POST /api/quiz/[code] — ответы учеников", () => {
     const after = await roomsOf(db).findOne();
     // Счёт вырос, ответ засчитан ровно один раз.
     expect(after.students?.[SID]?.score).toBeGreaterThan(0);
-    expect(after.answers?.[0]?.[SID]).toBe(true);
+    // 1 — верно: «Сохранить в аналитику» берёт верность ответа отсюда.
+    expect(after.answers?.[0]?.[SID]).toBe(1);
   });
 
   it("неверный ответ очков не даёт", async () => {
@@ -286,6 +287,7 @@ describe("POST /api/quiz/[code] — ответы учеников", () => {
     await POST(answer(1), params);
     const after = await roomsOf(db).findOne();
     expect(after.students?.[SID]?.score).toBe(0);
+    expect(after.answers?.[0]?.[SID]).toBe(0);
   });
 
   it("ученик без join не может набрать очки", async () => {

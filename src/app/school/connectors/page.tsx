@@ -5,14 +5,15 @@ import { NoSchool } from "@/components/school/no-school";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ExternalLink, KeyRound, ShieldCheck, Globe, BookOpen, Users } from "lucide-react";
 import { BrowserWarmupLink } from "@/components/school/browser-warmup-link";
+import { SavedLogins } from "@/components/workspace/saved-logins";
 
 export const dynamic = "force-dynamic";
 
 const CONNECTORS = [
   {
     name: "BilimClass",
-    descriptionRu: "Дэшборд учителя, КТП, расписание, журнал и отметка о проведении уроков. Вход через рабочий браузер — пароль не покидает ваш аккаунт.",
-    descriptionKk: "Мұғалім дашборды, КТЖ, кесте, журнал және сабақ өткізу белгілері. Жұмыс браузері арқылы кіру — құпиясөз тек өз аккаунтыңызда сақталады.",
+    descriptionRu: "Дэшборд учителя, КТП, расписание, журнал и отметка о проведении уроков. Вход через рабочий браузер. Если сохранить логин и пароль, они хранятся на сервере Mekty в зашифрованном виде и используются только для автовхода в BilimClass; удалить их можно ниже.",
+    descriptionKk: "Мұғалім дашборды, КТЖ, кесте, журнал және сабақ өткізу белгілері. Жұмыс браузері арқылы кіру. Логин мен құпиясөзді сақтасаңыз, олар Mekty серверінде шифрланған күйде сақталады және тек BilimClass-қа автоматты кіру үшін қолданылады; оларды төменде жоюға болады.",
     url: "https://www.bilimclass.kz/2026/frontoffice/dashboard",
     icon: BookOpen,
     color: "from-violet-500 to-violet-600",
@@ -55,7 +56,7 @@ export default async function ConnectorsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {CONNECTORS.map((service) => {
           const Icon = service.icon;
-          const workspaceHref = `/school/workspace?tab=browser&url=${encodeURIComponent(service.url)}`;
+          const workspaceHref = `/school?os=browser&url=${encodeURIComponent(service.url)}`;
           const title = isKk && "nameKk" in service && service.nameKk ? service.nameKk : service.name;
 
           return (
@@ -116,6 +117,7 @@ export default async function ConnectorsPage() {
                 : "Состояние входа хранится отдельно для вашего аккаунта в зашифрованном виде. В следующий раз откроется сразу как авторизованный пользователь."}
             </p>
           </div>
+          <SavedLogins isKk={isKk} />
         </CardContent>
       </Card>
     </main>

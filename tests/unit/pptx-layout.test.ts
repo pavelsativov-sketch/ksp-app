@@ -122,7 +122,7 @@ describe("оформление слайдов", () => {
       },
     ] as never;
 
-    const buffer = await buildKspPptx(makePlan({ stages: content.stages }), { watermark: true });
+    const buffer = await buildKspPptx(makePlan({ stages: content.stages }));
     const found = (await slides(buffer)).map(textBoxes);
     const taskSlide = found.find(
       (boxes) => boxes.length > 3 && boxes.some((b) => b.y > 6 && b.y < 6.8),
@@ -134,14 +134,14 @@ describe("оформление слайдов", () => {
       const overlapX = Math.min(hint.x + hint.w, mark.x + mark.w) - Math.max(hint.x, mark.x);
       const overlapY = Math.min(hint.y + hint.h, mark.y + mark.h) - Math.max(hint.y, mark.y);
       // Прямоугольники не должны пересекаться ни по вертикали, ни по горизонтали.
-      expect(overlapY > 0 && overlapX > 0, "подсказка и водяной знак не пересекаются").toBe(false);
+      expect(overlapY > 0 && overlapX > 0, "подсказка и номер слайда не пересекаются").toBe(false);
     }
   });
 
-  it("водяной знак и номера слайдов есть на каждом слайде", async () => {
-    const buffer = await buildKspPptx(makePlan(), { watermark: true });
+  it("номера слайдов есть, пометки тарифа нет", async () => {
+    const buffer = await buildKspPptx(makePlan());
     for (const xml of await slides(buffer)) {
-      expect(xml).toContain("Создано в Mekty");
+      expect(xml).not.toContain("тариф");
     }
     // Номера: при нескольких слайдах учитель ориентируется по порядку.
     expect((await slides(buffer)).length).toBeGreaterThan(1);

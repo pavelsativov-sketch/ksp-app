@@ -11,12 +11,32 @@ import {
   X,
 } from "lucide-react";
 import { ThreeStage } from "@/components/three/three-stage";
-import {
-  markSectionSeen,
-  readSeenSections,
-  resolveSectionGuide,
-  type SectionGuide,
-} from "@/lib/onboarding/section-guides";
+import { markSectionSeen, readSeenSections, resolveSectionGuideId } from "@/lib/onboarding/section-guide-routes";
+import type { SectionGuide } from "@/lib/onboarding/section-guides";
+
+/** Тексты гидов грузятся отдельным чанком только при показе гида. */
+function loadGuide(id: string): Promise<SectionGuide | null> {
+  return import("@/lib/onboarding/section-guides").then((m) => m.SECTION_GUIDES[id] ?? null);
+}
+
+// Сам гид всплывает не чаще раза в день: в первый день учитель иначе закрывал 5–7 окон подряд.
+// Остальные разделы открываются кнопкой «3D-гид» в шапке. Хранилище может быть недоступно — тогда показываем как раньше.
+const AUTO_SHOWN_KEY = "mekty:guide-auto-day:";
+const todayKey = () => new Date().toISOString().slice(0, 10);
+function autoShownToday(userKey: string): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_SHOWN_KEY + userKey) === todayKey();
+  } catch {
+    return false;
+  }
+}
+function markAutoShownToday(userKey: string): void {
+  try {
+    window.localStorage.setItem(AUTO_SHOWN_KEY + userKey, todayKey());
+  } catch {
+    // приватный режим: ограничение просто не сработает
+  }
+}
 
 interface Section3DGuideProps {
   pathname: string;
@@ -46,23 +66,34 @@ export function Section3DGuide({
     [userKey],
   );
 
-  // Автоматический разовый показ при первом входе в раздел (и немедленное закрытие при смене маршрута)
-  useEffect(() => {
+  // Немедленное закрытие при смене маршрута или пользователя: сброс во время рендера, а не в эффекте.
+  const routeKey = `${userKey}\u0000${pathname}`;
+  const [shownForRoute, setShownForRoute] = useState(routeKey);
+  if (shownForRoute !== routeKey) {
+    setShownForRoute(routeKey);
     setActiveGuide(null);
     setStepIndex(0);
+  }
+
+  // Автоматический разовый показ при первом входе в раздел
+  useEffect(() => {
     if (pathname.startsWith("/auth") || pathname === "/school/create") return;
-    const guide = resolveSectionGuide(pathname);
-    if (!guide) return;
+    const id = resolveSectionGuideId(pathname);
+    if (!id || readSeenSections(userKey).has(id)) return;
 
     let cancelled = false;
+    const loading = loadGuide(id).catch(() => null);
     const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      // Не перекрываем экран 2FA-шлюза ОС или уже открытый диалог (например, first-run)
-      if (document.querySelector('[data-os-2fa-gate], [role="dialog"]')) return;
-      const seen = readSeenSections(userKey);
-      if (seen.has(guide.id)) return;
-      setStepIndex(0);
-      setActiveGuide(guide);
+      void loading.then((guide) => {
+        if (cancelled || !guide) return;
+        // Не перекрываем экран 2FA-шлюза ОС или уже открытый диалог (например, first-run)
+        if (document.querySelector('[data-os-2fa-gate], [role="dialog"]')) return;
+        if (readSeenSections(userKey).has(guide.id)) return;
+        if (autoShownToday(userKey)) return;
+        markAutoShownToday(userKey);
+        setStepIndex(0);
+        setActiveGuide(guide);
+      });
     }, 320);
 
     return () => {
@@ -74,13 +105,19 @@ export function Section3DGuide({
   // Ручной повторный показ по кнопке в шапке
   useEffect(() => {
     if (replayNonce <= 0) return;
-    const guide = resolveSectionGuide(pathname);
-    if (!guide) return;
-    const timer = window.setTimeout(() => {
-      setStepIndex(0);
-      setActiveGuide(guide);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    const id = resolveSectionGuideId(pathname);
+    if (!id) return;
+    let cancelled = false;
+    void loadGuide(id)
+      .catch(() => null)
+      .then((guide) => {
+        if (cancelled || !guide) return;
+        setStepIndex(0);
+        setActiveGuide(guide);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [replayNonce, pathname]);
 
   // Управление с клавиатуры: Esc, стрелки ← / →

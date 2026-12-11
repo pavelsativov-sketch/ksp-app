@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import { getDb, COL } from "@/lib/mongo";
 import type { Sandbox } from "@vercel/sandbox";
@@ -6,9 +5,6 @@ import { getWorkspaceTarget, workspaceUnavailableMessage } from "@/lib/agents/ru
 import { ROOT, MAX_FILE_BYTES, splitFileName } from "./paths";
 
 export { MAX_FILE_BYTES, splitFileName };
-
-const MAX_SNAPSHOT_BYTES = 2_000_000;
-const MAX_SNAPSHOTS = 10;
 
 interface WorkspaceFileDoc {
   user_id: string;
@@ -20,20 +16,12 @@ interface WorkspaceFileDoc {
   updated_at: Date;
 }
 
-interface SavedSnapshot {
-  user_id: string;
-  id: string;
-  files: Array<Pick<WorkspaceFileDoc, "path" | "name" | "content">>;
-  created_at: Date;
-}
-
 function validateOwner(userId: string): void {
   if (!/^[a-f\d]{24}$/i.test(userId)) throw new Error("Некорректный пользователь рабочей области");
 }
 
 const WORKSPACE_ROOT = "/vercel/sandbox/workspace";
 const SANDBOX_TIMEOUT_MS = 15 * 60_000;
-const COMMAND_TIMEOUT_MS = 90_000;
 
 /**
  * Регион песочницы.
@@ -219,38 +207,7 @@ function isMissingSandboxPath(error: unknown): boolean {
 }
 
 async function makeVercelRuntime(userId: string, options: SandboxAccessOptions) {
-  const db = await getDb();
-  const snapshots = db.collection<SavedSnapshot>(COL.workspaceSnapshots);
   const sandbox = await getAccountSandbox(userId, options);
-
-  async function readWorkspaceFiles() {
-    const result = await sandbox.runCommand({
-      cmd: "find", args: [WORKSPACE_ROOT, "-type", "f", "-print"], cwd: WORKSPACE_ROOT, timeoutMs: 15_000,
-    });
-    if (result.exitCode !== 0) throw new Error((await result.stderr()).slice(0, 500) || "Не удалось прочитать список файлов");
-    const paths = (await result.stdout())
-      .split("\n")
-      .map((path) => path.trim())
-      .filter((path) => path.startsWith(`${WORKSPACE_ROOT}/`))
-      .slice(0, 500);
-    const rows: Array<Pick<WorkspaceFileDoc, "path" | "name" | "content"> & { updated_at: Date }> = [];
-    for (let i = 0; i < paths.length; i += 8) {
-      const batch = paths.slice(i, i + 8);
-      const settled = await Promise.all(
-        batch.map(async (absolutePath) => {
-          const relative = absolutePath.slice(WORKSPACE_ROOT.length + 1);
-          const key = splitFileName(relative);
-          const [content, stat] = await Promise.all([
-            sandbox.fs.readFile(absolutePath, "utf8"),
-            sandbox.fs.stat(absolutePath).catch(() => null),
-          ]);
-          return { ...key, content, updated_at: stat?.mtime ?? new Date() };
-        }),
-      );
-      rows.push(...settled);
-    }
-    return rows;
-  }
 
   return {
     async writeFile(filename: string, content: string): Promise<void> {
@@ -361,52 +318,6 @@ async function makeVercelRuntime(userId: string, options: SandboxAccessOptions) 
       await sandbox.fs.mkdir(target.slice(0, target.lastIndexOf("/")), { recursive: true });
       try { await sandbox.fs.rename(source, target); }
       catch { throw new Error("Не удалось переименовать файл"); }
-    },
-    async runCommand(command: string, timeoutMs = COMMAND_TIMEOUT_MS) {
-      const safeTimeout = Math.min(Math.max(timeoutMs, 1000), COMMAND_TIMEOUT_MS);
-      const result = await sandbox.runCommand({
-        cmd: "bash", args: ["-lc", command], cwd: WORKSPACE_ROOT, timeoutMs: safeTimeout,
-      });
-      return {
-        exitCode: result.exitCode,
-        stdout: (await result.stdout()).slice(0, 18_000),
-        stderr: (await result.stderr()).slice(0, 8_000),
-        cwd: WORKSPACE_ROOT,
-      };
-    },
-    async getSandboxStatus() {
-      return { available: true, status: sandbox.status, cwd: WORKSPACE_ROOT, timeoutMs: SANDBOX_TIMEOUT_MS, vcpus: sandbox.vcpus ?? 1 };
-    },
-    async listSnapshots(): Promise<Array<{ id: string; createdAt: string }>> {
-      const rows = await snapshots.find({ user_id: userId, id: { $not: /^rollback-/ } }, { projection: { id: 1, created_at: 1 } })
-        .sort({ created_at: -1 }).limit(MAX_SNAPSHOTS).toArray();
-      return rows.map((row) => ({ id: row.id, createdAt: row.created_at.toISOString() }));
-    },
-    async createSnapshot(): Promise<{ id: string; createdAt: string }> {
-      const rows = await readWorkspaceFiles();
-      const bytes = rows.reduce((sum, row) => sum + Buffer.byteLength(row.content, "utf8"), 0);
-      if (bytes > MAX_SNAPSHOT_BYTES) throw new Error("Снимок больше 2 МБ; удалите крупные файлы и повторите");
-      const createdAt = new Date();
-      const id = `${createdAt.toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`;
-      await snapshots.insertOne({ user_id: userId, id, files: rows.map(({ path, name, content }) => ({ path, name, content })), created_at: createdAt });
-      const stale = await snapshots.find({ user_id: userId, id: { $not: /^rollback-/ } }).sort({ created_at: -1 }).skip(MAX_SNAPSHOTS).project({ _id: 1 }).toArray();
-      if (stale.length) await snapshots.deleteMany({ _id: { $in: stale.map((row) => row._id) } });
-      return { id, createdAt: createdAt.toISOString() };
-    },
-    async restoreSnapshot(id: string): Promise<void> {
-      const selected = await snapshots.findOne({ user_id: userId, id });
-      if (!selected) throw new Error("Снимок рабочей области не найден");
-      const current = await readWorkspaceFiles();
-      const bytes = current.reduce((sum, row) => sum + Buffer.byteLength(row.content, "utf8"), 0);
-      if (bytes > MAX_SNAPSHOT_BYTES) throw new Error("Текущая рабочая область больше 2 МБ; очистите её перед восстановлением");
-      await snapshots.insertOne({ user_id: userId, id: `rollback-${randomUUID()}`, files: current.map(({ path, name, content }) => ({ path, name, content })), created_at: new Date() });
-      await sandbox.fs.rm(WORKSPACE_ROOT, { recursive: true, force: true });
-      await sandbox.fs.mkdir(WORKSPACE_ROOT, { recursive: true });
-      for (const file of selected.files) {
-        const target = `${WORKSPACE_ROOT}/${file.path === ROOT ? "" : `${file.path.slice(ROOT.length + 1)}/`}${file.name}`;
-        await sandbox.fs.mkdir(target.slice(0, target.lastIndexOf("/")), { recursive: true });
-        await sandbox.fs.writeFile(target, file.content, "utf8");
-      }
     },
   };
 }
@@ -523,66 +434,5 @@ export async function getWorkspaceRuntime(userId: string, options: SandboxAccess
       await files.deleteOne({ user_id: userId, path: target.path, name: target.name, updated_at: now }).catch(() => undefined);
       throw new Error("Файл изменился во время переименования; повторите попытку");
     },
-
-    async runCommand(command: string, timeoutMs = COMMAND_TIMEOUT_MS) {
-      void command; void timeoutMs;
-      // Команды выполняются только в Linux-среде Vercel Sandbox;
-      // Mongo-хранение хранит файлы и снимки, но не исполняет команды.
-      throw new Error(workspaceUnavailableMessage());
-    },
-
-    async getSandboxStatus() {
-      return {
-        available: false,
-        status: "local-workspace",
-        cwd: "/workspace",
-        timeoutMs: 0,
-        vcpus: 0,
-        reason: "Linux-среда не установлена: команды выполняются только на Vercel с Vercel Sandbox.",
-      };
-    },
-
-    async listSnapshots(): Promise<Array<{ id: string; createdAt: string }>> {
-      const rows = await (await getDb()).collection<SavedSnapshot>(COL.workspaceSnapshots)
-        .find({ user_id: userId }, { projection: { id: 1, created_at: 1 } })
-        .sort({ created_at: -1 }).limit(MAX_SNAPSHOTS).toArray();
-      return rows.map((row) => ({ id: row.id, createdAt: row.created_at.toISOString() }));
-    },
-
-    async createSnapshot(): Promise<{ id: string; createdAt: string }> {
-      const rows = await files.find({ user_id: userId, path: { $regex: "^workspace(?:/|$)" } }, { projection: { path: 1, name: 1, content: 1 } }).limit(500).toArray();
-      const bytes = rows.reduce((sum, row) => sum + Buffer.byteLength(row.content, "utf8"), 0);
-      if (bytes > MAX_SNAPSHOT_BYTES) throw new Error("Снимок больше 2 МБ; удалите крупные файлы и повторите");
-      const createdAt = new Date();
-      const id = `${createdAt.toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`;
-      const snapshot: SavedSnapshot = {
-        user_id: userId,
-        id,
-        files: rows.map(({ path, name, content }) => ({ path, name, content })),
-        created_at: createdAt,
-      };
-      const collection = (await getDb()).collection<SavedSnapshot>(COL.workspaceSnapshots);
-      await collection.insertOne(snapshot);
-      const stale = await collection.find({ user_id: userId }).sort({ created_at: -1 }).skip(MAX_SNAPSHOTS).project({ _id: 1 }).toArray();
-      if (stale.length) await collection.deleteMany({ _id: { $in: stale.map((row) => row._id) } });
-      return { id, createdAt: createdAt.toISOString() };
-    },
-
-    async restoreSnapshot(id: string): Promise<void> {
-      const snapshots = (await getDb()).collection<SavedSnapshot>(COL.workspaceSnapshots);
-      const selected = await snapshots.findOne({ user_id: userId, id });
-      if (!selected) throw new Error("Снимок рабочей области не найден");
-      const current = await files.find({ user_id: userId, path: { $regex: "^workspace(?:/|$)" } }, { projection: { _id: 0, path: 1, name: 1, content: 1 } }).toArray();
-      const bytes = current.reduce((sum, row) => sum + Buffer.byteLength(row.content, "utf8"), 0);
-      if (bytes > MAX_SNAPSHOT_BYTES) throw new Error("Текущая рабочая область больше 2 МБ; очистите её перед восстановлением");
-      const rollback: SavedSnapshot = { user_id: userId, id: `rollback-${randomUUID()}`, files: current, created_at: new Date() };
-      await snapshots.insertOne(rollback);
-      await files.deleteMany({ user_id: userId, path: { $regex: "^workspace(?:/|$)" } });
-      if (selected.files.length) {
-        const now = new Date();
-        await files.insertMany(selected.files.map((file) => ({ ...file, user_id: userId, created_at: now, updated_at: now })));
-      }
-    },
-
   };
 }

@@ -13,11 +13,20 @@ import {
   readInteractables,
 } from '../computer/screen';
 import { classifyClick, classifyTyping } from '../computer/safety';
-import { requestPermission } from '../permissions';
+import { confirmWithTeacher } from './confirm';
+import { consumeClick, consumeTyped } from './batch-approval';
+import { extractScript, type ExtractKind } from '../bilimclass-extract';
 import { detectPageAuthBarrier } from '../browser-dom';
 import { knownLoginSite, loginWithSavedCredentials, looksLoggedOut } from '../browser-autologin';
 import { executeWithFallback } from '@/lib/ai/providers';
 import { boundedResult } from './bounded-result';
+import type { ToolCtx } from './index';
+
+type Ctx = Partial<ToolCtx>;
+
+/** Адреса школьных систем: здесь Enter может отправить оценку или запись в журнал. */
+export const EDU_HOST = /bilimclass\.kz|kundelik\.kz|nobd/i;
+
 
 /** Один «экран» прокрутки в пикселях (высота окна браузера 800, небольшой нахлёст). */
 const SCREEN_STEP_PX = 700;
@@ -195,7 +204,7 @@ export async function flushBrowserPersist(userId: string): Promise<void> {
 /** Клик по нормализованным координатам с проверкой опасных кнопок; общий для browserClick и browserClickText. */
 async function clickAt(
   { x, y, intent }: { x: number; y: number; intent?: string },
-  ctx?: { userId?: string },
+  ctx?: Ctx,
 ) {
   if (!ctx?.userId || !Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) {
     return { success: false, error: 'Нужны нормализованные координаты x и y (0–999) из списка interactables' };
@@ -208,10 +217,12 @@ async function clickAt(
     const beforeUrl = session.page.url();
     const probe = await probeElement(session.page as never, px, py);
     const decision = classifyClick(probe.label);
-    if (decision.requiresConfirmation) {
+    // Кнопку, которую учитель уже разрешил одним подтверждением пакета, не спрашиваем повторно.
+    if (decision.requiresConfirmation && !consumeClick(ctx.taskId, probe.label)) {
       const desc = `${intent ? `${intent} — ` : ''}нажать «${probe.label || `(${x}, ${y})`}» (${decision.reason})`;
-      const allowed = await requestPermission(ctx.userId, desc, 'high');
+      const allowed = await confirmWithTeacher({ ...ctx, userId: ctx.userId }, desc);
       if (!allowed) {
+        if (ctx.signal?.aborted) return { success: false, error: 'Задача остановлена пользователем' };
         return {
           success: false,
           denied: true,
@@ -334,7 +345,7 @@ export const browserTools = {
    * Клик по видимой подписи. Переключатели из div без роли (язык BilimClass)
    * не попадают в interactables, и модель гадала координаты.
    */
-  browserClickText: async ({ text, texts, intent }: { text?: string; texts?: string[]; intent?: string }, ctx?: { userId?: string }) => {
+  browserClickText: async ({ text, texts, intent }: { text?: string; texts?: string[]; intent?: string }, ctx?: Ctx) => {
     // texts — несколько подписей по приоритету одним запросом к браузеру (рецепты).
     const list = (Array.isArray(texts) ? texts : [text]).map((item) => (typeof item === 'string' ? item.replace(/\s+/g, ' ').trim() : '')).filter((item) => item && item.length <= 80).slice(0, 6);
     const wanted = list.join(' / ');
@@ -354,7 +365,7 @@ export const browserTools = {
   },
   browserType: async (
     { x, y, text, pressEnter }: { x?: number; y?: number; text: string; pressEnter?: boolean },
-    ctx?: { userId?: string },
+    ctx?: Ctx,
   ) => {
     if (!ctx?.userId || typeof text !== 'string' || !text.trim()) {
       return { success: false, error: 'Нужен непустой текст для ввода' };
@@ -376,12 +387,22 @@ export const browserTools = {
           };
         }
       }
-      const isEdu = /bilimclass\.kz|kundelik\.kz|nobd/i.test(session.page.url());
+      const isEdu = EDU_HOST.test(session.page.url());
       const decision = classifyTyping(text, fieldLabel, isEdu);
-      if (decision.requiresConfirmation) {
-        const desc = `ввести текст «${text.slice(0, 60)}» в поле «${fieldLabel || 'на странице'}» (${decision.reason})`;
-        const allowed = await requestPermission(ctx.userId, desc, 'high');
+      // Enter в школьной системе отправляет форму: оценку, тему урока, ДЗ.
+      const submitsEdu = Boolean(pressEnter) && isEdu;
+      // Значение из подтверждённого пакета журнала вводится без вопроса на каждую ячейку;
+      // пароли и персональные данные спрашиваются всегда.
+      const needsConfirmation = decision.requiresConfirmation || submitsEdu;
+      const batchCovered = needsConfirmation
+        && (decision.policy === 'EDUCATIONAL_RECORDS_MODIFICATION' || !decision.requiresConfirmation)
+        && consumeTyped(ctx.taskId, text);
+      if (needsConfirmation && !batchCovered) {
+        const reason = decision.requiresConfirmation ? decision.reason : 'отправка формы в школьной системе (Enter)';
+        const desc = `ввести текст «${text.slice(0, 60)}» в поле «${fieldLabel || 'на странице'}»${pressEnter ? ' и нажать Enter' : ''} (${reason})`;
+        const allowed = await confirmWithTeacher({ ...ctx, userId: ctx.userId }, desc);
         if (!allowed) {
+          if (ctx.signal?.aborted) return { success: false, error: 'Задача остановлена пользователем' };
           return {
             success: false,
             denied: true,
@@ -485,6 +506,25 @@ export const browserTools = {
       return boundedResult({ success: true, waited: ms / 1000, ...snap });
     } catch (e) {
       return boundedResult({ success: false, error: e instanceof Error ? e.message : 'wait failed' });
+    }
+  },
+
+  /**
+   * Чтение страницы BilimClass без модели (рецепты): уроки дэшборда, ячейки
+   * журнала или темы КТП. Только чтение, страница не меняется.
+   */
+  browserExtract: async ({ kind }: { kind?: string }, ctx?: Ctx) => {
+    if (!ctx?.userId) return { success: false, error: 'Нужна пользовательская сессия' };
+    if (kind !== 'dashboard' && kind !== 'journal' && kind !== 'ktp') {
+      return { success: false, error: 'kind: dashboard, journal или ktp' };
+    }
+    try {
+      const session = await getAgentBrowserSession(ctx.userId);
+      if (!EDU_HOST.test(session.page.url())) return { success: false, error: 'Открыта не страница BilimClass' };
+      const data = await session.page.evaluate<unknown>(extractScript(kind as ExtractKind));
+      return { success: true, url: session.page.url(), data };
+    } catch (e) {
+      return { success: false, error: e instanceof Error ? e.message : 'extract failed' };
     }
   },
 

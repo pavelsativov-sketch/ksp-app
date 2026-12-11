@@ -118,24 +118,27 @@ export function toPublicTask(task: InteractiveTask): PublicTask {
   }
 }
 
-export function correctSummary(task: InteractiveTask): string {
+export function correctSummary(task: InteractiveTask, locale: "ru" | "kk" = "ru"): string {
+  const kk = locale === "kk";
   switch (task.type) {
     case "MCQ":
-      return `Правильный ответ: «${task.options[task.correctIndex]}»`;
+      return `${kk ? "Дұрыс жауап" : "Правильный ответ"}: «${task.options[task.correctIndex]}»`;
     case "TRUE_FALSE":
-      return `Правильный ответ: ${task.correct ? "Верно" : "Неверно"}`;
+      return kk
+        ? `Дұрыс жауап: ${task.correct ? "Дұрыс" : "Қате"}`
+        : `Правильный ответ: ${task.correct ? "Верно" : "Неверно"}`;
     case "SHORT_ANSWER":
-      return `Ожидался ответ: «${task.acceptedAnswers[0] ?? ""}»`;
+      return `${kk ? "Күтілген жауап" : "Ожидался ответ"}: «${task.acceptedAnswers[0] ?? ""}»`;
     case "FILL_BLANK":
-      return `Пропуски: ${task.answers.map((a) => `«${a}»`).join(", ")}`;
+      return `${kk ? "Бос орындар" : "Пропуски"}: ${task.answers.map((a) => `«${a}»`).join(", ")}`;
     case "MATCHING":
-      return `Соответствия: ${task.pairs
+      return `${kk ? "Сәйкестіктер" : "Соответствия"}: ${task.pairs
         .map((p) => `${task.left[p.leftIndex]} → ${task.right[p.rightIndex]}`)
         .join("; ")}`;
     case "ORDERING":
-      return `Порядок: ${task.correctOrder.map((i) => task.items[i]).join(" → ")}`;
+      return `${kk ? "Реті" : "Порядок"}: ${task.correctOrder.map((i) => task.items[i]).join(" → ")}`;
     case "NUMERIC":
-      return `Ожидалось: ${task.answer}${task.unit ? ` ${task.unit}` : ""}`;
+      return `${kk ? "Күтілген" : "Ожидалось"}: ${task.answer}${task.unit ? ` ${task.unit}` : ""}`;
   }
 }
 

@@ -7,7 +7,7 @@ vi.mock("@/lib/billing/quota", () => ({ reserveQuota: mocks.quota }));
 vi.mock("@/lib/ai/generate", () => ({ generateKsp: mocks.generate }));
 vi.mock("@/lib/ai/image", () => ({ generateImage: mocks.image, isImageProviderConfigured: mocks.imageConfigured }));
 vi.mock("@/lib/rag/retrieve", () => ({ retrieveTextbookContext: vi.fn() }));
-import { POST as generate } from "@/app/api/ai/generate/route";
+import { POST as generate } from "@/app/api/ai/generate/stream/route";
 import { POST as image } from "@/app/api/ai/image/route";
 
 beforeEach(() => {

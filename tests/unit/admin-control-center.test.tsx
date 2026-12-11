@@ -82,12 +82,12 @@ const sampleExtras: AdminControlCenterExtras = {
   auditRows: [
     {
       id: "a1",
-      action: "grant_pro",
+      action: "reset_2fa",
       adminId: "adm1",
       adminEmail: "admin@mekty.kz",
       targetUserId: "u1",
       targetEmail: "teacher@school.kz",
-      summary: "teacher@school.kz · тариф pro_1m",
+      summary: "teacher@school.kz · потерян телефон",
       at: "2026-11-18T02:30:00.000Z",
     },
   ],
@@ -110,21 +110,17 @@ const sampleExtras: AdminControlCenterExtras = {
   },
 };
 
-describe("AdminShell 7-tab control center", () => {
-  it("switches smoothly across all 7 admin sections and renders live data", () => {
+describe("AdminShell control center (вкладки грузятся отдельными чанками)", () => {
+  it("switches across all admin sections and renders live data", async () => {
     render(
       <AdminShell
         initialTab="overview"
         data={{
-          query: { q: "", page: 1, codePage: 1, status: "all" },
+          query: { q: "", page: 1 },
           pages: 1,
-          codePages: 1,
           matchedUsers: 2,
-          totalCodes: 1,
           stats: {
             totalUsers: 25,
-            proUsers: 5,
-            freeUsers: 20,
             month: "2026-11",
             generations: 80,
             images: 30,
@@ -132,44 +128,10 @@ describe("AdminShell 7-tab control center", () => {
             errors: 4,
             tokens: 150000,
             avgDuration: 2100,
-            activeCodes: 3,
-            redeemedCodes: 2,
-            revokedCodes: 0,
           },
           users: [
-            {
-              id: "u1",
-              email: "teacher@school.kz",
-              name: "Алия Сериковна",
-              createdAt: "2026-11-01T00:00:00.000Z",
-              plan: "pro",
-              expiresAt: "2026-12-01T00:00:00.000Z",
-              generations: 12,
-              images: 4,
-            },
-            {
-              id: "u2",
-              email: "free@school.kz",
-              name: "Марат К.",
-              createdAt: "2026-11-12T00:00:00.000Z",
-              plan: "free",
-              expiresAt: null,
-              generations: 2,
-              images: 0,
-            },
-          ],
-          codes: [
-            {
-              id: "c1",
-              type: "pro_1m",
-              status: "redeemed",
-              createdAt: "2026-11-01T00:00:00.000Z",
-              createdBy: "adm1",
-              redeemedAt: "2026-11-02T00:00:00.000Z",
-              redeemedBy: "u1",
-              revokedAt: null,
-              revokedBy: null,
-            },
+            { id: "u1", email: "teacher@school.kz", name: "Алия Сериковна", createdAt: "2026-11-01T00:00:00.000Z", generations: 12, images: 4 },
+            { id: "u2", email: "free@school.kz", name: "Марат К.", createdAt: "2026-11-12T00:00:00.000Z", generations: 2, images: 0 },
           ],
         }}
         overview={{
@@ -183,7 +145,6 @@ describe("AdminShell 7-tab control center", () => {
           generations30: 80,
           failures7: 1,
           failures30: 4,
-          tiers: { pro: 5, free: 20 },
           daily: [{ day: "2026-11-18", users: 2, plans: 6, generations: 5 }],
         }}
         feedbackRows={[
@@ -194,8 +155,8 @@ describe("AdminShell 7-tab control center", () => {
             contactName: "Марат",
             contactInfo: "+77771234567",
             rating: 5,
-            comment: "Хочу оплатить Pro через Kaspi",
-            category: "purchase_pro",
+            comment: "Хотим подключить всю школу",
+            category: "school_lead",
             status: "new",
             createdAt: "2026-11-18T03:10:00.000Z",
           },
@@ -206,37 +167,30 @@ describe("AdminShell 7-tab control center", () => {
       />,
     );
 
-    // 1. Overview shows attention banner for 1 new purchase lead
-    expect(screen.getByText(/Требуют внимания/i)).toBeTruthy();
+    // 1. Дашборд показывает баннер о новой заявке
+    expect(await screen.findByText(/Требуют внимания/i, {}, { timeout: 5000 })).toBeTruthy();
 
-    // 2. Switch to Inbox
+    // 2. Заявки и поддержка
     fireEvent.click(screen.getByRole("button", { name: /Заявки и поддержка/i }));
-    expect(screen.getByText(/Хочу оплатить Pro через Kaspi/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Код Pro/i })).toBeTruthy();
+    expect(await screen.findByText(/Хотим подключить всю школу/i, {}, { timeout: 5000 })).toBeTruthy();
 
-    // 3. Switch to Users and filter Only Pro
+    // 3. Пользователи
     fireEvent.click(screen.getByRole("button", { name: /Пользователи/i }));
-    expect(screen.getByText("free@school.kz")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Только Pro" }));
-    expect(screen.queryByText("free@school.kz")).toBeNull();
+    expect(await screen.findByText("free@school.kz", {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.getByText("teacher@school.kz")).toBeTruthy();
 
-    // 4. Switch to AI & System
+    // 4. ИИ и система
     fireEvent.click(screen.getByRole("button", { name: /ИИ и система/i }));
-    expect(screen.getByText("Presenton Cloud v3 (.pptx)")).toBeTruthy();
+    expect(await screen.findByText("Presenton Cloud v3 (.pptx)", {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.getByText("mercury-3")).toBeTruthy();
 
-    // 5. Switch to Content & Schools
+    // 5. Уроки и школы
     fireEvent.click(screen.getByRole("button", { name: /Уроки и школы/i }));
-    expect(screen.getByText("Квадратные уравнения")).toBeTruthy();
+    expect(await screen.findByText("Квадратные уравнения", {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.getByText("Гимназия №15")).toBeTruthy();
 
-    // 6. Switch to Billing (check human-readable redeemer email)
-    fireEvent.click(screen.getByRole("button", { name: /Промокоды и Pro/i }));
-    expect(screen.getByText(/Алия Сериковна \(teacher@school\.kz\)/)).toBeTruthy();
-
-    // 7. Switch to Audit
+    // 6. Аудит
     fireEvent.click(screen.getByRole("button", { name: /Аудит и трафик/i }));
-    expect(screen.getByText("Выдача Pro")).toBeTruthy();
-  });
+    expect(await screen.findByText("Сброс 2FA", {}, { timeout: 5000 })).toBeTruthy();
+  }, 30_000); // вкладки грузятся отдельными чанками: под нагрузкой полного прогона 5 с не хватает
 });

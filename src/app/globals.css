@@ -104,8 +104,8 @@
   --shadow-button: var(--mekty-shadow-button);
   --font-heading: var(--mekty-font-heading);
   --font-sans: var(--font-body);
-  --font-serif: var(--font-lora);
-  --font-mono: var(--font-geist-mono);
+  --font-serif: Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 html { scroll-behavior: smooth; }
@@ -279,26 +279,6 @@ body {
   .lesson-table th, .lesson-table td { padding: 6px; }
 }
 
-/* Pro gold utilities */
-.pro-gold-text {
-  color: var(--yellow-foreground);
-}
-
-.pro-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  border-radius: 9999px;
-  border: 1px solid var(--yellow);
-  background: var(--yellow-soft);
-  color: var(--yellow-foreground);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 0.2rem 0.65rem;
-}
-
 /* Focus-visible respects tokens */
 :focus-visible {
   outline: 2px solid var(--ink);
@@ -320,23 +300,6 @@ body {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-@media print {
-  /* Пометка бесплатного тарифа на каждой печатной странице. */
-  .print-watermark {
-    display: block !important;
-    position: fixed;
-    bottom: 6mm;
-    left: 0;
-    right: 0;
-    text-align: center;
-    font-size: 9pt;
-    color: #999;
-  }
-}
-@media screen {
-  .print-watermark { display: none; }
 }
 
 @media print {

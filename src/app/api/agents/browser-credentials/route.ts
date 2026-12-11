@@ -47,7 +47,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Некорректные данные" }, { status: 400 });
   }
   const { domain, username, password } = parsed.data;
-  if (!domain) return NextResponse.json({ error: "Укажите домен" }, { status: 400 });
+  // Пароль храним только для сайтов, куда умеет входить автовход: иначе это
+  // было бы хранилище произвольных паролей без пользы для учителя.
+  if (!Object.prototype.hasOwnProperty.call(KNOWN_LOGIN_SITES, domain)) {
+    return NextResponse.json({ error: "Автовход поддерживается только для BilimClass и других известных школьных систем" }, { status: 400 });
+  }
 
   await saveCredentials(auth.user.id, domain, username, password);
   return NextResponse.json({ ok: true, domain });

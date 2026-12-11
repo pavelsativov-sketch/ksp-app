@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { COL, getDb, toObjectId } from "@/lib/mongo";
 import { getAccessiblePlan, getSubjectById } from "@/lib/plans-repo";
 import type { AssignmentDoc } from "@/lib/assignments";
@@ -49,7 +48,6 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const assignmentId = url.searchParams.get("assignmentId");
     const planId = url.searchParams.get("planId");
-    const watermark = await resolveWatermark(auth.user);
 
     if (assignmentId) {
       const oid = toObjectId(assignmentId);
@@ -78,7 +76,6 @@ export async function GET(req: Request) {
           topic: task.objectiveCode || doc.title,
           task,
         })),
-        watermark,
       });
       return htmlResponse(html, safeDownloadFileName(`${doc.title} (офлайн)`, "html"));
     }
@@ -89,7 +86,6 @@ export async function GET(req: Request) {
       const subj = plan.subject_id ? await getSubjectById(plan.subject_id).catch(() => null) : null;
       const spec = planToOfflineSpec(plan, {
         subject: subj?.name_ru || "Предмет",
-        watermark,
       });
       if (spec.tasks.length === 0) {
         return fail("В этом плане пока нет интерактивных заданий", 422);
@@ -147,7 +143,6 @@ export async function POST(req: Request) {
       return fail("Некорректные данные для экспорта в HTML", 400);
     }
 
-    const watermark = await resolveWatermark(auth.user);
     const data = parsed.data;
 
     if (data.kind === "sor_soch") {
@@ -155,7 +150,6 @@ export async function POST(req: Request) {
         workId: data.workId,
         assignmentId: data.assignmentId,
         assignmentCode: data.assignmentCode,
-        watermark,
       });
       const html = buildOfflineWorkHtml(spec);
       return htmlResponse(
@@ -169,7 +163,6 @@ export async function POST(req: Request) {
         workId: data.workId,
         assignmentId: data.assignmentId,
         assignmentCode: data.assignmentCode,
-        watermark,
       });
       const html = buildOfflineWorkHtml(spec);
       return htmlResponse(
@@ -183,7 +176,6 @@ export async function POST(req: Request) {
       theme: data.theme,
       slides: data.slides,
       language: data.language,
-      watermark,
     });
     return htmlResponse(html, safeDownloadFileName(`Презентация - ${data.title} (офлайн)`, "html"));
   } catch (error) {

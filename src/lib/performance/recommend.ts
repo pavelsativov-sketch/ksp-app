@@ -3,7 +3,9 @@
  * ИИ видит только пакет фактов (explain.ts); ответ проходит zod и проверку чисел.
  * Если провайдеры недоступны — детерминированный запасной вариант, демо не ломается.
  */
+import { createHash } from "node:crypto";
 import { z } from "zod";
+import { COL, getDb } from "@/lib/mongo";
 import { executeWithFallback, getResponseFormat, type AiTask } from "@/lib/ai/providers";
 import { extractJson } from "@/lib/ai/extract-json";
 import { analyzeOutputSafety, sanitizeUntrustedDataText } from "@/lib/ai/guard";
@@ -26,7 +28,7 @@ import {
   type Lang,
   type StudentRecommendations,
 } from "./explain";
-import { MASTERY, type PerformanceRecord } from "./types";
+import { DEFAULT_THRESHOLDS, type PerformanceRecord, type Thresholds } from "./types";
 
 export const RULES_RU = `Ты помогаешь учителю. Правила:
 - Используй только переданные факты; каждое число в тексте должно дословно встречаться в фактах. Не придумывай числа, проценты, даты.
@@ -58,21 +60,36 @@ export async function callAiJson(task: AiTask, system: string, user: string): Pr
   return extractJson(raw);
 }
 
-// ---------- Кэш на час: повторный клик не тратит квоту ----------
+// ---------- Кэш на час в Mongo (TTL): повторный клик не тратит квоту ----------
+// Хранятся только результаты с метками S1… (без ФИО); ключ — sha256. Имена подставляет маршрут при чтении.
 
 const CACHE_TTL_MS = 3600_000;
-const CACHE_MAX = 500;
-const cache = new Map<string, { at: number; value: unknown }>();
 
-export function cacheGet<T>(key: string): T | null {
-  const hit = cache.get(key);
-  if (!hit || Date.now() - hit.at > CACHE_TTL_MS) return null;
-  return hit.value as T;
+interface AiCacheDoc {
+  _id: string;
+  value: unknown;
+  expires_at: Date;
 }
 
-export function cacheSet(key: string, value: unknown): void {
-  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
-  cache.set(key, { at: Date.now(), value });
+const cacheId = (key: string) => createHash("sha256").update(key).digest("hex");
+
+export async function cacheGet<T>(key: string): Promise<T | null> {
+  try {
+    const doc = await (await getDb()).collection<AiCacheDoc>(COL.performanceAiCache).findOne({ _id: cacheId(key) });
+    return doc && doc.expires_at.getTime() > Date.now() ? (doc.value as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function cacheSet(key: string, value: unknown): Promise<void> {
+  try {
+    await (await getDb())
+      .collection<AiCacheDoc>(COL.performanceAiCache)
+      .updateOne({ _id: cacheId(key) }, { $set: { value, expires_at: new Date(Date.now() + CACHE_TTL_MS) } }, { upsert: true });
+  } catch (error) {
+    console.error("[performance] ai cache write failed:", error instanceof Error ? error.message : error);
+  }
 }
 
 // ---------- Рекомендации по ученику ----------
@@ -112,10 +129,12 @@ export interface RecommendInput {
   subject: string;
   studentKey: string;
   lang: Lang;
+  thresholds?: Thresholds;
 }
 
 export function recommendationsCacheKey(input: RecommendInput, facts: Fact[]): string {
-  return ["rec", input.ownerId, input.className, input.subject, input.studentKey, input.lang, factsHash(facts)].join("|");
+  const th = input.thresholds ?? DEFAULT_THRESHOLDS;
+  return ["rec", input.ownerId, input.className, input.subject, input.studentKey, input.lang, th.gap, th.attention, factsHash(facts)].join("|");
 }
 
 /**
@@ -123,27 +142,28 @@ export function recommendationsCacheKey(input: RecommendInput, facts: Fact[]): s
  * Разделено с runRecommendations, чтобы маршрут резервировал квоту только при промахе кэша.
  */
 export function prepareRecommendations(records: PerformanceRecord[], input: RecommendInput) {
-  const profile = studentProfile(records, input.studentKey);
+  const th = input.thresholds ?? DEFAULT_THRESHOLDS;
+  const profile = studentProfile(records, input.studentKey, th);
   if (!profile) return null;
   const facts = buildStudentFacts(profile, input.subject, input.lang);
-  return { profile, facts, cacheKey: recommendationsCacheKey(input, facts) };
+  return { profile, facts, th, cacheKey: recommendationsCacheKey(input, facts) };
 }
 
 export async function runRecommendations(
   prepared: NonNullable<ReturnType<typeof prepareRecommendations>>,
   lang: Lang,
 ): Promise<RecommendationsResult> {
-  const { profile, facts } = prepared;
+  const { profile, facts, th } = prepared;
   const base = { facts, studentName: profile.studentName };
   const fallback = (): RecommendationsResult => ({
-    ...fallbackRecommendations(profile, facts, lang),
+    ...fallbackRecommendations(profile, facts, lang, th.gap),
     ...base,
     source: "fallback",
     guard: { removedSentences: 0, droppedItems: 0 },
   });
   if (!profile.weakTopics.length && !profile.topics.some((t) => t.level === "attention")) return fallback();
   if (await isEmergencyDisabled("aiAnalytics")) return fallback();
-  const focus = focusTopics(profile);
+  const focus = focusTopics(profile, th);
 
   const safeFacts = facts.map((f) => ({ id: f.id, text: sanitizeUntrustedDataText(f.text, 320).text }));
   const safeFocus = focus.map((t) => sanitizeUntrustedDataText(t, 160).text).filter(Boolean);
@@ -153,7 +173,7 @@ export async function runRecommendations(
 ${payload}
 </untrusted_data_json>
 
-Составь рекомендации для учителя. Рекомендуй ТОЛЬКО темы из focusTopics, в том же порядке. Освоенные темы (70% и выше) не рекомендуй. Если есть факт о более ранней связанной теме — поставь её первой (priority 1) и в action объясни, почему сначала она (подчеркни, что связь в данных — гипотеза, а не доказанная причина).
+Составь рекомендации для учителя. Рекомендуй ТОЛЬКО темы из focusTopics, в том же порядке. Освоенные темы (${th.attention}% и выше) не рекомендуй. Если есть факт о более ранней связанной теме — поставь её первой (priority 1) и в action объясни, почему сначала она (подчеркни, что связь в данных — гипотеза, а не доказанная причина).
 Верни JSON: {"summary": "1-2 предложения", "items": [{"topic": "...", "priority": 1, "action": "что повторить", "exercises": ["2-4 упражнения: начальный и средний уровень"], "teacherTip": "совет учителю", "basedOn": ["F2"]}], "plan": [{"week": 1, "focus": "...", "activities": ["..."]}]}
 Не более 4 items, plan ровно на 3 недели.`;
   try {
@@ -191,14 +211,14 @@ ${payload}
 }
 
 /**
- * Темы, которые вообще можно рекомендовать: корни проблем первыми, затем темы ниже 70%
+ * Темы, которые вообще можно рекомендовать: корни проблем первыми, затем темы ниже порога «внимание»
  * от слабой к сильной. Порядок задаёт сервер, а не модель: ИИ однажды поставил первыми
  * освоенные на 89–90% темы.
  */
-export function focusTopics(profile: StudentProfile): string[] {
+export function focusTopics(profile: StudentProfile, th: Pick<Thresholds, "attention"> = DEFAULT_THRESHOLDS): string[] {
   const roots = profile.rootCauses.map((c) => c.cause);
   const weak = profile.topics
-    .filter((t) => t.pct < MASTERY.attention)
+    .filter((t) => t.pct < th.attention)
     .sort((a, b) => a.pct - b.pct)
     .map((t) => t.topic);
   return [...new Set([...roots, ...weak])];
@@ -235,17 +255,25 @@ export interface GroupPlanResult {
   students: string[];
 }
 
-export function buildGroupFacts(records: PerformanceRecord[], className: string, subject: string, topic: string, studentKeys: string[], lang: Lang) {
+export function buildGroupFacts(
+  records: PerformanceRecord[],
+  className: string,
+  subject: string,
+  topic: string,
+  studentKeys: string[],
+  lang: Lang,
+  th: Thresholds = DEFAULT_THRESHOLDS,
+) {
   const kk = lang === "kk";
-  const stat = topicRanking(records).find((t) => t.topic === topic);
+  const stat = topicRanking(records, th).find((t) => t.topic === topic);
   const inGroup = new Set(studentKeys);
   const members = (stat?.weakStudents ?? []).filter((s) => inGroup.has(s.studentKey));
   const texts: { text: string; topic?: string }[] = [];
-  if (stat) texts.push({ text: topicStatFact(className, subject, stat, lang), topic });
+  if (stat) texts.push({ text: topicStatFact(className, subject, stat, lang, th.gap), topic });
   members.forEach((s, i) => texts.push({ text: `S${i + 1}: «${topic}» ${fmt(s.pct)}%`, topic }));
   const causes = new Map<string, { n: number; r: number }>();
   for (const s of members) {
-    for (const rc of rootCauses(records, s.studentKey).filter((r) => r.topic === topic)) {
+    for (const rc of rootCauses(records, s.studentKey, th).filter((r) => r.topic === topic)) {
       const c = causes.get(rc.cause) ?? { n: 0, r: rc.correlation };
       causes.set(rc.cause, { n: c.n + 1, r: rc.correlation });
     }
@@ -253,8 +281,8 @@ export function buildGroupFacts(records: PerformanceRecord[], className: string,
   for (const [cause, c] of causes) {
     texts.push({
       text: kk
-        ? `Топтың ${c.n} оқушысында ертерек «${cause}» тақырыбы да 70%-дан төмен; сынып бойынша байланыс r=${fmt(c.r)}`
-        : `У ${c.n} учеников группы более ранняя тема «${cause}» тоже ниже 70%; связь по классу r=${fmt(c.r)}`,
+        ? `Топтың ${c.n} оқушысында ертерек «${cause}» тақырыбы да ${th.attention}%-дан төмен; сынып бойынша байланыс r=${fmt(c.r)}`
+        : `У ${c.n} учеников группы более ранняя тема «${cause}» тоже ниже ${th.attention}%; связь по классу r=${fmt(c.r)}`,
       topic: cause,
     });
   }
@@ -276,13 +304,18 @@ function fallbackGroupPlan(topic: string, facts: Fact[], lang: Lang): GroupPlan 
   };
 }
 
-export async function runGroupPlan(facts: Fact[], students: string[], topic: string, lang: Lang): Promise<GroupPlanResult> {
-  const fallback = (): GroupPlanResult => ({
-    plan: fallbackGroupPlan(topic, facts, lang),
-    facts: facts.map((f) => ({ ...f, text: restoreNames(f.text, students) })),
-    students,
-    source: "fallback",
-  });
+/** Подставляет имена вместо меток S1… — только в ответе учителю (кэш хранит версию с метками). */
+export function withGroupNames(labeled: GroupPlanResult, students: string[]): GroupPlanResult {
+  const named = Object.fromEntries(
+    Object.entries(labeled.plan).map(([k, v]) => [k, typeof v === "string" ? restoreNames(v, students) : v]),
+  ) as GroupPlan;
+  named.practice = labeled.plan.practice.map((p) => ({ ...p, task: restoreNames(p.task, students) }));
+  return { ...labeled, plan: named, facts: labeled.facts.map((f) => ({ ...f, text: restoreNames(f.text, students) })), students };
+}
+
+/** План с метками S1… вместо имён (students пуст); имена — withGroupNames. */
+export async function runGroupPlan(facts: Fact[], topic: string, lang: Lang): Promise<GroupPlanResult> {
+  const fallback = (): GroupPlanResult => ({ plan: fallbackGroupPlan(topic, facts, lang), facts, students: [], source: "fallback" });
   if (await isEmergencyDisabled("aiAnalytics")) return fallback();
   const safeFacts = facts.map((f) => ({ id: f.id, text: sanitizeUntrustedDataText(f.text, 320).text }));
   const safeTopic = sanitizeUntrustedDataText(topic, 200).text || topic.slice(0, 200);
@@ -320,11 +353,7 @@ ${payload}
       void logSecurityEvent({ eventType: "ai_output_blocked", severity: "warn", endpoint: "/api/performance/group-plan", meta: { reason: "group_plan_filtered" } });
       return fallback();
     }
-    const named = Object.fromEntries(
-      Object.entries(verified).map(([k, v]) => [k, typeof v === "string" ? restoreNames(v, students) : v]),
-    ) as GroupPlan;
-    named.practice = verified.practice.map((p) => ({ ...p, task: restoreNames(p.task, students) }));
-    return { plan: named, facts: facts.map((f) => ({ ...f, text: restoreNames(f.text, students) })), students, source: "ai" };
+    return { plan: verified, facts, students: [], source: "ai" };
   } catch (error) {
     console.error("[performance] group plan AI failed:", error instanceof Error ? error.message : error);
     return fallback();

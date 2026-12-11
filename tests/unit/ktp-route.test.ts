@@ -2,11 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import JSZip from "jszip";
 import { emptyKsp } from "@/lib/types/ksp";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), plan: vi.fn(), subject: vi.fn(), watermark: vi.fn(), quota: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), plan: vi.fn(), subject: vi.fn() }));
 vi.mock("@/lib/api-auth", () => ({ requireApiAuth: mocks.auth }));
 vi.mock("@/lib/plans-repo", () => ({ getPlanById: mocks.plan, getSubjectById: mocks.subject }));
-vi.mock("@/lib/billing/watermark", () => ({ resolveWatermark: mocks.watermark }));
-vi.mock("@/lib/billing/quota", () => ({ getPlanForUser: mocks.quota }));
 import { POST } from "@/app/api/ktp/route";
 
 const planId = "a".repeat(24);
@@ -22,8 +20,6 @@ beforeEach(() => {
   mocks.auth.mockResolvedValue({ user });
   mocks.plan.mockResolvedValue(plan());
   mocks.subject.mockResolvedValue({ name_ru: "Математика", name_kz: "Математика kz" });
-  mocks.watermark.mockResolvedValue(true);
-  mocks.quota.mockResolvedValue({ limits: { ktp: true } });
 });
 
 describe("POST /api/ktp", () => {
@@ -33,7 +29,6 @@ describe("POST /api/ktp", () => {
     expect(response.status).toBe(401);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.plan).not.toHaveBeenCalled();
-    expect(mocks.watermark).not.toHaveBeenCalled();
   });
   it.each(["private", "public", "unlisted"])("denies a different owner even for %s visibility", async (visibility) => {
     mocks.plan.mockResolvedValue({ ...plan(), owner_id: "other", visibility });
@@ -42,7 +37,6 @@ describe("POST /api/ktp", () => {
     expect(await response.json()).toEqual({ error: "Not found" });
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.subject).not.toHaveBeenCalled();
-    expect(mocks.watermark).not.toHaveBeenCalled();
   });
   it("returns the same 404 for a missing source", async () => {
     mocks.plan.mockResolvedValue(null);
@@ -77,14 +71,12 @@ describe("POST /api/ktp", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.plan).not.toHaveBeenCalled();
   });
-  it.each([true, false])("returns same KTP data and valid Word with server watermark=%s", async (watermark) => {
-    mocks.watermark.mockResolvedValue(watermark);
+  it("returns same KTP data and a valid Word file without tariff marks", async () => {
     const response = await POST(request({ planId, topics: [" Новая тема ", "Дроби"], startDate: "2024-02-29" }));
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.plan).toHaveBeenCalledWith(planId);
     expect(mocks.subject).toHaveBeenCalledWith("c".repeat(24));
-    expect(mocks.watermark).toHaveBeenCalledWith(user);
     const body = await response.json();
     expect(body.ktp).toEqual({
       title: "Дроби", subject: "Математика", grade: 5, language: "ru", draft: true,
@@ -99,7 +91,7 @@ describe("POST /api/ktp", () => {
     expect(xml).toContain("Новая тема");
     expect(xml).toContain("2024-02-29");
     const footer = await zip.file(/^word\/footer\d*\.xml$/)[0].async("string");
-    expect(footer.includes("бесплатный тариф")).toBe(watermark);
+    expect(footer).not.toContain("тариф");
   });
   it("uses the default topic and no subject when source has no subject", async () => {
     mocks.plan.mockResolvedValue({ ...plan(), subject_id: null });
@@ -118,18 +110,5 @@ describe("POST /api/ktp", () => {
     expect(response.status).toBe(500);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({ error: "Не удалось создать КТП. Попробуйте ещё раз." });
-  });
-  it("denies when KTP limit flag is disabled without mentioning Pro tariff", async () => {
-    mocks.quota.mockResolvedValue({ limits: { ktp: false } });
-    const response = await POST(request({ planId, topics: ["Тема"] }));
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "Календарно-тематический план временно недоступен." });
-    expect(mocks.plan).not.toHaveBeenCalled();
-  });
-  it("returns 503 when the tariff check is unavailable", async () => {
-    mocks.quota.mockRejectedValue(new Error("db down"));
-    const response = await POST(request({ planId, topics: ["Тема"] }));
-    expect(response.status).toBe(503);
-    expect(mocks.plan).not.toHaveBeenCalled();
   });
 });

@@ -15,11 +15,9 @@ export default function HomeroomPage() {
   const [topic, setTopic] = useState(
     "Безопасность в цифровой среде, профилактика кибербуллинга и игровая зависимость",
   );
-  const [grade, setGrade] = useState("7 класс");
+  const [grade, setGrade] = useState("");
   const [quarter, setQuarter] = useState("2 четверть");
-  const [agendaCustom, setAgendaCustom] = useState(
-    "Итоги успеваемости за прошедший период, организация питания, школьная форма",
-  );
+  const [agendaCustom, setAgendaCustom] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -58,10 +56,10 @@ export default function HomeroomPage() {
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">
       <header>
-        <p className="editorial-kicker text-emerald-400">
+        <p className="editorial-kicker">
           {isKk ? "«Біртұтас тәрбие» тәрбие жұмысы" : "Воспитательная работа «Біртұтас тәрбие»"}
         </p>
-        <h1 className="editorial-display mt-1 text-3xl font-bold">
+        <h1 className="editorial-display mt-1 text-3xl">
           {isKk
             ? "Ата-аналар жиналысы және сынып жетекшілігі"
             : "Родительские собрания и классное руководство"}
@@ -104,6 +102,7 @@ export default function HomeroomPage() {
                   type="text"
                   value={grade}
                   onChange={(e) => setGrade(e.target.value)}
+                  placeholder={isKk ? "Мысалы: 7 «А» сынып" : "Например: 7 «А» класс"}
                   className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-emerald-500"
                 />
               </div>
@@ -161,6 +160,7 @@ export default function HomeroomPage() {
               <textarea
                 value={agendaCustom}
                 onChange={(e) => setAgendaCustom(e.target.value)}
+                placeholder={isKk ? "Мысалы: тоқсан қорытындысы, тамақтану, мектеп формасы" : "Например: итоги четверти, организация питания, школьная форма"}
                 rows={3}
                 className="mt-1 w-full rounded-lg border bg-background p-2.5 text-xs outline-none focus:border-emerald-500"
               />

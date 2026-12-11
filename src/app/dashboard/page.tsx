@@ -6,6 +6,7 @@ import { localSubjects } from "@/lib/goso/local";
 import { isAnyProviderConfigured } from "@/lib/ai/providers";
 import { listCredentialDomains } from "@/lib/agents/browser-autologin";
 import { Home, type HomePlan } from "@/components/app/home";
+import { getLocale } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (!user) redirect("/login?next=/dashboard");
   const startLesson = (await searchParams).new === "1";
 
-  const subjects = localSubjects().map((x) => ({ name: x.name_ru, min: x.grade_min, max: x.grade_max }));
+  // name — значение для API генерации (каталог ГОСО по-русски), label — подпись на языке интерфейса.
+  const locale = await getLocale();
+  const subjects = localSubjects().map((x) => ({
+    name: x.name_ru,
+    label: locale === "kk" ? x.name_kz || x.name_ru : x.name_ru,
+    min: x.grade_min,
+    max: x.grade_max,
+  }));
   let recent: HomePlan[] = [];
   let favorites: HomePlan[] = [];
   let bilimConnected = false;

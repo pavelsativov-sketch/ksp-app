@@ -105,9 +105,9 @@ describe("KTP draft generation", () => {
 });
 
 describe("KTP Word export", () => {
-  it.each([true, false])("serializes draft/table, blank dates/objectives and server watermark=%s", async (watermark) => {
+  it("serializes draft/table, blank dates/objectives and a page-number footer", async () => {
     const ktp = buildKtp(source(), "Математика", { topics: ["Дроби", "Новая <тема> & практика", "Повторение"], startDate: "2026-09-01" });
-    const zip = await JSZip.loadAsync(await buildKtpDocx(ktp, { watermark }));
+    const zip = await JSZip.loadAsync(await buildKtpDocx(ktp));
     const xml = await zip.file("word/document.xml")!.async("string");
     expect(xml).toContain("черновик");
     expect(xml).toContain("не является официальной учебной программой");
@@ -122,7 +122,7 @@ describe("KTP Word export", () => {
     expect(xml.match(/5.1 — Сравнивать дроби/g)).toHaveLength(1);
     expect(xml).toContain("Новая &lt;тема&gt; &amp; практика");
     const footer = await zip.file(/^word\/footer\d*\.xml$/)[0].async("string");
-    expect(footer.includes("бесплатный тариф")).toBe(watermark);
+    expect(footer).not.toContain("тариф");
   });
   it("localizes the draft note and table headings in Kazakh", async () => {
     const ktp = buildKtp({ ...source(), language: "kz" }, "Математика");

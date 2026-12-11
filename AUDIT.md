@@ -96,8 +96,7 @@
 - `src/lib/agents/browser-session.ts:178-185` — `reapSessions` не закрывает `opening`-промисы: созревающая сессия может быть закрыта, `createRemoteSession` вернёт закрытый контекст.
 
 ### Биллинг
-- `src/lib/billing/redeem.ts:57-90` — **redeem завязан на транзакции replica set.** `session.withTransaction` требует replica set/Atlas: на standalone MongoDB (локальный mongod, бесплатный Atlas M0) любая активация молча падает в catch → 503 «Активация временно недоступна». Fallback отсутствует.
-- `src/app/api/ai/refund/route.ts` — **TOCTOU-гонка:** `countDocuments(refundsUsed >= 3)` → `findOne` → `deleteOne` без транзакции: два параллельных POST могут оба пройти лимит и удалить один слот.
+- ✅ Снято: платные тарифы удалены вместе с кодами активации (`/redeem`), возвратом попыток (`/api/ai/refund`) и квотами. `reserveQuota` больше не читает базу и не отвечает 503 — успешные AI-операции только пишутся в `ai_events` для статистики.
 
 ## 1.3. Низкое/стилистика
 
@@ -167,7 +166,7 @@
 12. **[Medium] Интервал внутри async-колбэка:** `school-workspace.tsx:147-166` — один лишний тик после unmount.
 
 ### Незавершённый UI
-13. **[Medium] Тариф школы на публичном pricing:** `src/app/pricing/page.tsx:57` — «Скоро» без CTA.
+13. ✅ Снято: страницы `/pricing` нет, старые ссылки перенаправляются (`next.config.ts` → `redirects()`).
 14. **[Low] Мёртвый тернарник:** `src/components/app/home.tsx:259` — обе ветки дают одинаковый href (`/school?os=browser`).
 15. **[Low] Иконки без `aria-label`:** `browser.tsx:686` и др.
 
@@ -178,8 +177,8 @@
 3. **Осиротевшие фичи:** грейдбук (`/gradebook`) и долгосрочные планы (`/longterm`) реализованы, но не включены в навигацию `src/components/app/app-shell.tsx` / `home.tsx` — достижимы только прямым URL.
 4. **Импорт КСП из .docx** (`src/app/import/page.tsx`, `src/app/api/import/docx/route.ts`) реализован, но недостижим из интерфейса.
 5. **Мёртвые компоненты:** `src/components/school/school-status-bar.tsx`, `src/components/school/school-topbar.tsx` — не импортируются ниоткуда.
-6. **TODO.md устарел:** «Проверка готовности КСП», «История контекста AI», «Матрица полномочий» реализованы, но остаются `[ ]`.
-7. **Казахская локализация глубоких форм** — не завершена (TODO.md пометчает `[ ]`). Мобильные ключевые сценарии — частично.
+6. ✅ Снято: устаревший TODO.md удалён.
+7. **Казахская локализация глубоких форм** — не завершена. Мобильные ключевые сценарии — частично.
 8. **Интеграции:** Supabase не используется (БД — MongoDB); Vercel — единственный runtime агентов; «расписание» BilimClass — только цель агента без гарантий.
 
 ---
@@ -187,13 +186,12 @@
 # 3. Что сделано хорошо (не ломать)
 
 - Zod-валидация почти везде; `z.looseObject` + `.max()` на массивах; `superRefine` для школьных members.
-- Атомарная квота (unique partial index `{user_id, task, month, seq}`) и атомарная сдача заданий (`$inc` + `$setOnInsert` + `$expr`).
-- Криптостойкие коды активации (`crypto.getRandomValues`/`randomBytes`), хеширование.
+- Атомарная сдача заданий (`$inc` + `$setOnInsert` + `$expr`).
 - SSRF-гварды, rate-limit в 54 местах, таймауты Mongo (serverSelection 20s / connect 10s / socket 20s) и AI-каскада (фоллбэки провайдеров, `maxRetries: 0`, ручной перебор ключей).
 - Индексация покрывает горячие запросы, включая TTL и partial unique.
 - `tsc --noEmit` проходит чисто; почти нет `any` (16 по базе, оправданы); нет `@ts-ignore`.
 - Дисциплина комментирования: комментарии объясняют «почему».
-- N+1 не обнаружен; денежных расчётов в коде нет (только коды и квоты).
+- N+1 не обнаружен; денежных расчётов в коде нет.
 
 ---
 
@@ -207,10 +205,10 @@
 | 4 | Защита от потери данных в longterm/mediumterm (beforeunload + черновик) | `src/app/longterm/**` | Высоко |
 | 5 | Вернуть центральный middleware auth или lint-правило на `requireApiAuth` | `src/lib/auth.ts` | Высоко |
 | 6 | Декомпозиция монолитов: `plan-form`, `browser.tsx`, `task-builder`, `computer/loop.ts` | `src/components/ksp/**`, `src/components/workspace/**` | Высоко |
-| 7 | Redeem: fallback без транзакций или явная диагностика «нужен replica set» | `src/lib/billing/redeem.ts` | Высоко |
+| 7 | ✅ Снято: активация кодов удалена вместе с тарифами | — | — |
 | 8 | Убрать `Math.random`/`Date.now` из рендера (гидрация) | `task-player.tsx`, `use-task-status.ts` | Средне |
 | 9 | SSRF: оживить `installRequestGuard` на remote-сессиях, убрать DNS-кэш TOCTOU | `src/lib/agents/browser-session.ts` | Средне |
 | 10 | Навигация: добавить грейдбук/longterm/импорт в меню; убрать мёртвые компоненты | `src/components/app/**`, `src/components/school/**` | Средне |
 | 11 | Публичный GET по коду выдачи: rate-limit | `src/app/api/assignments/code/[code]/route.ts` | Средне |
 | 12 | Единый стандарт ответов API (коды, язык) + глобальный лимит размера тела | `src/app/api/**`, `next.config.ts` | Средне |
-| 13 | Обновить TODO.md под фактическое состояние | корень | Низко |
+| 13 | ✅ Снято: TODO.md удалён | корень | — |

@@ -8,7 +8,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { MongoServerError, ObjectId } from "mongodb";
 import { getDb, COL } from "@/lib/mongo";
 import { createSession, clearSession, findUserByEmail, hashPassword, invalidateUserSessionCache, verifyPassword } from "@/lib/auth";
-import { clearOs2faCookie } from "@/lib/security/os-totp";
+import { clearOs2faCookie, resetOs2faBinding } from "@/lib/security/os-totp";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { logSecurityEvent } from "@/lib/security/emergency";
 import { isEmailConfigured, notifyAdmins, renderMektyEmail, sendEmail } from "@/lib/mailer";
@@ -578,6 +578,9 @@ export async function resetPasswordAction(
       userId: String(doc.userId),
       $expr: { $lte: [{ $ifNull: ["$sessionVersion", 0] }, doc.sessionVersion ?? 0] },
     });
+    // Доступ восстановлен через почту — старый аутентификатор мог быть утерян вместе
+    // с телефоном, поэтому привязка 2FA сбрасывается: при входе QR-код сканируется заново.
+    await resetOs2faBinding(String(doc.userId), "password_reset");
     invalidateUserSessionCache(String(doc.userId));
     await clearSession();
   } catch (error) {

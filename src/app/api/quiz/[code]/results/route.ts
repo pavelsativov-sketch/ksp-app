@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb, COL, isMongoConfigured } from "@/lib/mongo";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
+import { getLocale } from "@/lib/i18n/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,9 +48,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
       return NextResponse.json({ error: "Доступ только для ведущего квиза" }, { status: 403 });
     }
 
+    const kk = (await getLocale()) === "kk";
     const rows = Object.entries(room.students ?? {})
       .map(([studentId, s]) => ({
-        name: s.name || "Ученик",
+        name: s.name || (kk ? "Оқушы" : "Ученик"),
         score: s.score ?? 0,
         answered: s.answered ?? 0,
         studentId,
@@ -57,7 +59,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
       .sort((a, b) => b.score - a.score);
 
     const lines = [
-      ["Место", "Имя", "Очки", "Ответов"].map(csvCell).join(";"),
+      (kk ? ["Орын", "Аты", "Ұпай", "Жауаптар"] : ["Место", "Имя", "Очки", "Ответов"]).map(csvCell).join(";"),
       ...rows.map((r, i) =>
         [i + 1, r.name, r.score, r.answered].map(csvCell).join(";"),
       ),

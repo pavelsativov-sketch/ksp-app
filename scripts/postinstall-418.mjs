@@ -1,10 +1,10 @@
 /**
- * postinstall: воркараунды react#37321 для next 16.3.6 — ПОЛНАЯ ЗАМЕНА
- * patch-package. Идемпотентный: вставка происходит только если маркер
+ * postinstall: воркараунды react#37321 для установленного next 16.x
+ * (проверено на 16.4.6; вместо patch-package). Идемпотентный: вставка происходит только если маркер
  * PATCH(react#37321) в целевом файле отсутствует, поэтому повторные запуски
  * (npm install, npm ci, существующая node_modules) — безопасны.
  *
- * Список правок == patches/next+16.3.6.patch:
+ * Список правок (якоря ищутся в файлах next; если якорь не найден — правка пропускается):
  *  1) dist/compiled/scheduler/cjs/scheduler.production.js  — ворота на loading
  *  2) dist/compiled/react-dom/cjs/react-dom-client.production.js — ре-вывод
  *     курсора клайма из живого DOM (главный фикс ложного fatal #418)

@@ -6,7 +6,6 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { generateHandout } from "@/lib/handouts/generate";
 import { buildHandoutDocx } from "@/lib/handouts/docx";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { handoutQuota, quotaErrorResponse } from "@/lib/ai/quota-bridge";
 import { saveToOwnedPlan } from "@/lib/materials/plan-materials";
 
@@ -84,9 +83,7 @@ export async function POST(request: Request) {
 
   try {
     const handout = await generateHandout({ ...parsed.data, quota: handoutQuota(auth.user.id) });
-    const watermark = await resolveWatermark(auth.user);
     const buffer = await buildHandoutDocx(handout, {
-      watermark,
       schoolName: parsed.data.schoolName,
       teacherName: parsed.data.teacherName,
       showPageNumbers: true,

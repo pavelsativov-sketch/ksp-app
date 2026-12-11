@@ -19,7 +19,7 @@ vi.mock("@/lib/mongo", () => ({
   }),
 }));
 
-const { createOrRotateLink, resolveLink, revokeLink, hashStudentToken, isWellFormedStudentToken } = await import("@/lib/performance/student-links");
+const { createOrRotateLinkWithMeta, resolveLinkWithMeta, revokeLink, hashStudentToken, isWellFormedStudentToken } = await import("@/lib/performance/student-links");
 const { buildStudentView, adviceFor } = await import("@/lib/performance/student-view");
 const { schoolPerformanceSummary } = await import("@/lib/performance/school-summary");
 const { buildExportSheets, sheetsToCsvRows } = await import("@/lib/performance/export-report");
@@ -38,6 +38,12 @@ function rec(p: Partial<PerformanceRecord> & { studentName: string; topic: strin
   };
 }
 
+const createOrRotateLink = async (o: string, c: string, k: string) => (await createOrRotateLinkWithMeta(o, c, k)).token;
+const resolveLink = async (token: string) => {
+  const m = await resolveLinkWithMeta(token);
+  return m && { ownerId: m.ownerId, className: m.className, studentKey: m.studentKey };
+};
+
 const records: PerformanceRecord[] = [
   rec({ studentName: "Айгерим", topic: "Дроби", scorePct: 42, date: "2026-09-07" }),
   rec({ studentName: "Айгерим", topic: "Уравнения", scorePct: 65, date: "2026-09-14" }),
@@ -50,7 +56,7 @@ describe("student links", () => {
   beforeEach(() => void store.splice(0));
 
   it("stores only the sha256 hash and resolves the raw token", async () => {
-    const token = await createOrRotateLink("t1", "7А", "айгерим", "Айгерим");
+    const token = await createOrRotateLink("t1", "7А", "айгерим");
     expect(isWellFormedStudentToken(token)).toBe(true);
     expect(JSON.stringify(store)).not.toContain(token);
     expect(store[0]!.token_hash).toBe(hashStudentToken(token));
@@ -58,8 +64,8 @@ describe("student links", () => {
   });
 
   it("rotation invalidates the previous token, revoke invalidates the current one", async () => {
-    const first = await createOrRotateLink("t1", "7А", "айгерим", "Айгерим");
-    const second = await createOrRotateLink("t1", "7А", "айгерим", "Айгерим");
+    const first = await createOrRotateLink("t1", "7А", "айгерим");
+    const second = await createOrRotateLink("t1", "7А", "айгерим");
     expect(store).toHaveLength(1);
     expect(await resolveLink(first)).toBeNull();
     expect(await resolveLink(second)).not.toBeNull();
@@ -98,11 +104,28 @@ describe("school summary", () => {
     expect(s.classes).toEqual(["7А", "8Б"]);
     const algebra7 = s.cells.find((c) => c.className === "7А" && c.subject === "Алгебра")!;
     expect(algebra7.students).toBe(2);
-    // Одноимённые ученики разных классов не сливаются в одного.
-    expect(s.hardTopics.find((h) => h.subject === "Алгебра" && h.topic === "Дроби")!.students).toBe(3);
+    // Меньше 5 учеников — проценты скрыты («мало данных»), трудные темы не показываются.
+    expect(algebra7).toMatchObject({ lowData: true, avgPct: null, qualityShare: null, gapShare: null });
+    expect(s.hardTopics).toEqual([]);
     const json = JSON.stringify(s);
     expect(json).not.toContain("Айгерим");
     expect(json).not.toContain("Данияр");
+  });
+});
+
+describe("school summary privacy threshold", () => {
+  it("shows percentages from 5 students; same names in different classes stay distinct", () => {
+    const names = ["А1", "А2", "А3", "А4"];
+    const many = [
+      ...names.map((n) => rec({ studentName: n, topic: "Дроби", scorePct: 40, date: "2026-09-07" })),
+      rec({ className: "8Б", studentName: "А1", topic: "Дроби", scorePct: 40, date: "2026-09-07" }),
+    ];
+    const s = schoolPerformanceSummary(many);
+    expect(s.cells.find((c) => c.className === "7А")!.lowData).toBe(true);
+    // Одноимённые ученики разных классов не сливаются в одного: 4 + 1 = 5.
+    expect(s.hardTopics.find((h) => h.topic === "Дроби")!.students).toBe(5);
+    const s5 = schoolPerformanceSummary([...many, rec({ studentName: "А5", topic: "Дроби", scorePct: 40, date: "2026-09-07" })]);
+    expect(s5.cells.find((c) => c.className === "7А")).toMatchObject({ lowData: false, avgPct: 40 });
   });
 });
 

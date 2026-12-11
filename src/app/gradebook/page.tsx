@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getDict } from "@/lib/i18n/server";
 import { formatDateAlmaty } from "@/lib/format-date";
+import { UnknownNames } from "./unknown-names";
 
 export const dynamic = "force-dynamic";
 
@@ -49,12 +50,15 @@ export default async function GradebookPage({
   return (
     <div className="mx-auto max-w-[1240px] space-y-10 px-4 py-10 md:px-6 md:py-14">
       <header className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-7">
-        <div>
+        <div className="min-w-0">
           <p className="editorial-kicker">{g.kicker}</p>
           <h1 className="editorial-display mt-3 text-4xl md:text-5xl">{g.title}</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{g.lead}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href="/analytics">{locale === "kk" ? "Ақылды талдау" : "Умная аналитика"}</Link>
+          </Button>
           <Button asChild variant="outline">
             <a href="/api/gradebook/export">
               <Download /> {g.exportCsv}
@@ -74,6 +78,12 @@ export default async function GradebookPage({
         initialDate={initialDate}
       />
 
+      <UnknownNames
+        names={journalState.unknownNames ?? []}
+        roster={journalState.students.map((s) => ({ id: s.id, fullName: s.fullName, className: s.className }))}
+        isKk={locale === "kk"}
+      />
+
       {/* Импорт результатов офлайн-работ (.json) для авто-заполнения оценок и пробелов */}
       <OfflineImportCard compact />
 
@@ -85,8 +95,8 @@ export default async function GradebookPage({
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
             {locale === "kk"
-              ? "Оқушылар /a/[код] сілтемесі бойынша жіберген барлық жауаптар"
-              : "Все попытки учеников по ссылкам /a/[код] — их ФИО автоматически попадают в электронный журнал выше."}
+              ? "Оқушылар /a/[код] сілтемесі бойынша жіберген барлық жауаптар. Жаңа аты-жөндер журналға өздігінен қосылмайды — оларды «Белгісіз есімдер» блогында растаңыз. Орташа көрсеткіштер мен олқылықтар — «Ақылды талдауда»."
+              : "Все попытки учеников по ссылкам /a/[код]. Новые ФИО не добавляются в журнал сами — подтвердите их в блоке «Неизвестные имена». Средние и пробелы по темам — в «Умной аналитике»."}
           </p>
         </div>
 
@@ -115,49 +125,8 @@ export default async function GradebookPage({
               </div>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {data.students.map((student) => (
-                <Link
-                  key={student.studentName}
-                  href={`/gradebook/${encodeURIComponent(student.studentName)}`}
-                  className="rounded-xl border border-border bg-surface p-5 shadow-card transition-shadow hover:shadow-lg"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-lg font-bold">{student.studentName}</p>
-                    <span
-                      className={`rounded-full px-3 py-1 text-sm font-bold ${
-                        student.average >= 80
-                          ? "bg-emerald-100 text-emerald-800"
-                          : student.average >= 50
-                            ? "bg-warning-soft text-warning"
-                            : "bg-red-100 text-red-800"
-                      }`}
-                    >
-                      {student.average}%
-                    </span>
-                  </div>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {g.colAssignments}: {student.totalAssignments} · {g.attemptsCount}:{" "}
-                    {student.assignments.reduce((s, a) => s + a.attempts, 0)}
-                  </p>
-                  <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        student.average >= 80
-                          ? "bg-emerald-500"
-                          : student.average >= 50
-                            ? "bg-warning"
-                            : "bg-red-500"
-                      }`}
-                      style={{ width: `${student.average}%` }}
-                    />
-                  </div>
-                </Link>
-              ))}
-            </div>
-
-            <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="w-full text-left text-sm">
+            <div className="max-w-full overflow-x-auto rounded-xl border border-border">
+              <table className="w-full min-w-[720px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
                     <th className="p-3">{g.colStudent}</th>

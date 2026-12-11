@@ -53,8 +53,8 @@ export function kindLabel(kind: PerformanceKind, isKk: boolean): string {
 }
 
 export function sourceLabel(source: PerformanceSource, isKk: boolean): string {
-  const ru: Record<PerformanceSource, string> = { excel: "Excel/CSV", bilimclass: "BilimClass", assignment: "ДЗ Mekty", offline: "Офлайн HTML", api: "API", demo: "демо", manual: "вручную" };
-  const kk: Record<PerformanceSource, string> = { excel: "Excel/CSV", bilimclass: "BilimClass", assignment: "Mekty ҮТ", offline: "Офлайн HTML", api: "API", demo: "демо", manual: "қолмен" };
+  const ru: Record<PerformanceSource, string> = { excel: "Excel/CSV", bilimclass: "BilimClass", assignment: "ДЗ Mekty", offline: "Офлайн HTML", api: "API", demo: "демо", manual: "вручную", quiz: "Live-квиз" };
+  const kk: Record<PerformanceSource, string> = { excel: "Excel/CSV", bilimclass: "BilimClass", assignment: "Mekty ҮТ", offline: "Офлайн HTML", api: "API", demo: "демо", manual: "қолмен", quiz: "Live-квиз" };
   return (isKk ? kk : ru)[source];
 }
 

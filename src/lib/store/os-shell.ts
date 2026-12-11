@@ -8,7 +8,7 @@ import { create } from "zustand";
  * вкладка жила локально в SchoolWorkspace, и рельс не мог её переключить
  * без полной перезагрузки по ссылке.
  */
-export type OsTab = "os" | "browser" | "files" | "terminal" | "log" | "editor";
+export type OsTab = "os" | "browser" | "files" | "log";
 
 interface OsShellStore {
   tab: OsTab;

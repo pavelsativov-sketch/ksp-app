@@ -2,8 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   OS_2FA_COOKIE_NAME,
   SESSION_COOKIE_NAME,
-  verifyOs2faTokenSubject,
-  verifySessionTokenSubject,
+  SESSION_MAX_AGE_SECONDS,
+  authCookieOptions,
+  inspectOs2faForSession,
+  inspectSessionToken,
+  renewSessionToken,
+  type VerifiedTokenInfo,
 } from "@/lib/session-token";
 import { isValidHostHeader, maxPayloadBytesForPath } from "@/lib/security/anti-phishing";
 
@@ -13,8 +17,6 @@ const PROTECTED_PREFIXES = [
   "/favorites",
   "/assignments",
   "/quiz/host",
-  "/redeem",
-  "/feedback",
   "/plans/new",
   "/gradebook",
   "/longterm",
@@ -48,6 +50,22 @@ const OS_API_EXEMPT_EXACT = new Set([
 const OS_API_EXEMPT_PREFIXES = ["/api/os/2fa"] as const;
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/**
+ * Скользящее продление: активный пользователь получает свежий JWT, когда осталось
+ * меньше половины окна. Не продлеваем: /api/auth/* (опрос статуса — не активность,
+ * POST там — выход) и не-GET запросы страниц (server actions входа/выхода/смены
+ * пароля сами пишут cookie, и наш Set-Cookie не должен с ними спорить).
+ */
+async function renewSessionCookie(request: NextRequest, response: NextResponse, session: VerifiedTokenInfo | null) {
+  if (!session) return;
+  const { pathname } = request.nextUrl;
+  if (pathname.startsWith("/api/auth/")) return;
+  const isApi = pathname.startsWith("/api/");
+  if (!isApi && request.method !== "GET") return;
+  const renewed = await renewSessionToken(session);
+  if (renewed) response.cookies.set(SESSION_COOKIE_NAME, renewed, authCookieOptions(SESSION_MAX_AGE_SECONDS));
+}
 
 function allowedOrigins(request: NextRequest): Set<string> {
   const allowed = new Set<string>([request.nextUrl.origin]);
@@ -153,18 +171,18 @@ export async function proxy(request: NextRequest) {
       }
     }
 
+    const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+    const session = sessionToken ? await inspectSessionToken(sessionToken) : null;
+
     // Граничная проверка 2FA для всех пользовательских API системы ОС и агентов
     if (process.env.MONGODB_URI && requiresOs2faApi(pathname)) {
-      const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-      const subject = await verifySessionTokenSubject(sessionToken);
-      if (!subject) {
+      if (!session) {
         const unauth = NextResponse.json({ error: "Требуется вход" }, { status: 401 });
         unauth.headers.set("x-request-id", requestId);
         unauth.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
         return unauth;
       }
-      const os2faToken = request.cookies.get(OS_2FA_COOKIE_NAME)?.value;
-      const verified2fa = await verifyOs2faTokenSubject(os2faToken, subject);
+      const verified2fa = await inspectOs2faForSession(request.cookies.get(OS_2FA_COOKIE_NAME)?.value, session);
       if (!verified2fa) {
         const locked = NextResponse.json(
           { error: "Требуется 2FA-подтверждение доступа к ОС", code: "OS_2FA_REQUIRED" },
@@ -180,6 +198,7 @@ export async function proxy(request: NextRequest) {
     const response = NextResponse.next();
     response.headers.set("x-request-id", requestId);
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    await renewSessionCookie(request, response, session);
     return response;
   }
 
@@ -188,10 +207,10 @@ export async function proxy(request: NextRequest) {
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 
+  let session: VerifiedTokenInfo | null = null;
   if (isProtected && process.env.MONGODB_URI) {
-    const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-    const subject = await verifySessionTokenSubject(token);
-    if (!subject) {
+    session = await inspectSessionToken(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+    if (!session) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("next", `${pathname}${search}`);
       const redirectRes = NextResponse.redirect(loginUrl);
@@ -199,8 +218,7 @@ export async function proxy(request: NextRequest) {
       return redirectRes;
     }
     // Обязательное подтверждение по QR-аутентификатору (2FA) для защиты личных данных
-    const os2faToken = request.cookies.get(OS_2FA_COOKIE_NAME)?.value;
-    const verified2fa = await verifyOs2faTokenSubject(os2faToken, subject);
+    const verified2fa = await inspectOs2faForSession(request.cookies.get(OS_2FA_COOKIE_NAME)?.value, session);
     if (!verified2fa) {
       const twoFaUrl = new URL("/auth/2fa", request.url);
       twoFaUrl.searchParams.set("next", `${pathname}${search}`);
@@ -213,6 +231,7 @@ export async function proxy(request: NextRequest) {
 
   const response = NextResponse.next();
   response.headers.set("x-request-id", requestId);
+  await renewSessionCookie(request, response, session);
 
   // Страницы аутентификации никогда нельзя встраивать во фрейм (защита от фишинга / clickjacking)
   if (AUTH_PAGES.has(pathname)) {
@@ -248,8 +267,6 @@ export const config = {
     "/favorites/:path*",
     "/assignments/:path*",
     "/quiz/host/:path*",
-    "/redeem/:path*",
-    "/feedback/:path*",
     "/plans/new",
     "/gradebook/:path*",
     "/longterm/:path*",

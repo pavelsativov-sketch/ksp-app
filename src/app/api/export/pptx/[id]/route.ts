@@ -3,7 +3,6 @@ import { buildKspPptx } from "@/lib/export/pptx";
 import { getAccessiblePlan } from "@/lib/plans-repo";
 import { getCurrentUser } from "@/lib/auth";
 import { isMongoConfigured } from "@/lib/mongo";
-import { resolveWatermark } from "@/lib/billing/watermark";
 import { checkRateLimitAsync, clientIp } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -32,14 +31,13 @@ export async function GET(
     return NextResponse.json({ error: "План не найден" }, { status: 404 });
   }
 
-  const watermark = await resolveWatermark(user);
 
   // Ошибка сборки ловится здесь. Раньше исключение из pptxgenjs уходило
   // необработанным, и браузер получал пустой 500 без объяснения: учитель
   // видел «ошибка сайта» вместо «презентация не собралась, попробуйте ещё раз».
   let buffer: Buffer;
   try {
-    buffer = await buildKspPptx(plan, { watermark });
+    buffer = await buildKspPptx(plan);
   } catch (err) {
     console.error("[export/pptx] сборка не удалась", err);
     return NextResponse.json(

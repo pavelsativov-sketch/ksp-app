@@ -34,7 +34,7 @@ export function flattenTasks(plan: LessonPlanRow): FlatTask[] {
 
 export function buildInteractiveHtml(
   plan: LessonPlanRow,
-  options?: { watermark?: boolean; subject?: string },
+  options?: { subject?: string },
 ): string {
   return buildOfflineWorkHtml(planToOfflineSpec(plan, options));
 }

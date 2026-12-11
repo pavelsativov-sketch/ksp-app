@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, ThumbsDown, ThumbsUp, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useUiLocale } from "@/components/i18n/use-ui-locale";
 
 export type EnhanceSection =
   // top-level
@@ -36,7 +37,7 @@ export function AiEnhanceButton<T extends string | string[]>({
   current,
   onApply,
   context,
-  label = "Улучшить AI",
+  label,
   size = "sm",
 }: {
   section: EnhanceSection;
@@ -47,6 +48,7 @@ export function AiEnhanceButton<T extends string | string[]>({
   label?: string;
   size?: "sm" | "default";
 }) {
+  const en = useUiLocale().t.lessonPlan.enhance;
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
@@ -88,7 +90,7 @@ export function AiEnhanceButton<T extends string | string[]>({
       onApply(data.improved as T, data.note);
       setApplied(true);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Ошибка AI");
+      setErr(e instanceof Error ? e.message : en.error);
     } finally {
       setLoading(false);
     }
@@ -102,22 +104,22 @@ export function AiEnhanceButton<T extends string | string[]>({
         size={size}
         onClick={run}
         disabled={loading}
-        title="Переписать раздел через AI"
+        title={en.title}
       >
         {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-        {label}
+        {label ?? en.label}
       </Button>
       {applied && rated === null && (
-        <span className="flex items-center gap-0.5" title="Помог ли результат AI?">
-          <Button type="button" variant="ghost" size="sm" onClick={() => void sendFeedback("up")} title="Хорошо">
+        <span className="flex items-center gap-0.5" title={en.rateTitle}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void sendFeedback("up")} title={en.good} aria-label={en.good}>
             <ThumbsUp className="size-3.5 text-success" />
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => void sendFeedback("down")} title="Плохо">
+          <Button type="button" variant="ghost" size="sm" onClick={() => void sendFeedback("down")} title={en.bad} aria-label={en.bad}>
             <ThumbsDown className="size-3.5 text-muted-foreground" />
           </Button>
         </span>
       )}
-      {rated !== null && <span className="text-xs text-muted-foreground">Спасибо за оценку!</span>}
+      {rated !== null && <span className="text-xs text-muted-foreground">{en.thanks}</span>}
       {err && <span className="text-xs text-red-600">{err}</span>}
     </div>
   );

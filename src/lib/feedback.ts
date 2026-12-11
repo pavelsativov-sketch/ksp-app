@@ -7,7 +7,6 @@ export type FeedbackCategory =
   | "bug"
   | "feature"
   | "general"
-  | "purchase_pro"
   | "school_lead"
   | "password_reset";
 export type FeedbackStatus = "new" | "in_progress" | "resolved" | "closed";
@@ -213,7 +212,6 @@ export async function getFeedbackStats(): Promise<{
       bug: 0,
       feature: 0,
       general: 0,
-      purchase_pro: 0,
       school_lead: 0,
       password_reset: 0,
     };
@@ -243,7 +241,6 @@ export async function getFeedbackStats(): Promise<{
         bug: 0,
         feature: 0,
         general: 0,
-        purchase_pro: 0,
         school_lead: 0,
         password_reset: 0,
       },

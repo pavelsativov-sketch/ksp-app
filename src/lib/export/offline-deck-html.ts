@@ -36,7 +36,6 @@ export function buildOfflineDeckHtml(input: {
   theme: DeckTheme;
   slides: DeckSlide[];
   language?: "ru" | "kk";
-  watermark?: boolean;
 }): string {
   const lang = input.language === "kk" ? "kk" : "ru";
   const palette = DECK_PALETTES[input.theme] ?? DECK_PALETTES.network;
@@ -46,7 +45,6 @@ export function buildOfflineDeckHtml(input: {
     palette,
     lang,
     slides: input.slides,
-    watermark: Boolean(input.watermark),
   };
 
   return `<!DOCTYPE html>
@@ -123,7 +121,6 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0b0d17;colo
 .dots{display:flex;gap:6px;align-items:center;overflow-x:auto;max-width:44vw}
 .dot{all:unset;cursor:pointer;height:10px;width:10px;border-radius:999px;background:rgba(255,255,255,.25);transition:all .2s}
 .dot.on{width:26px;background:#a78bfa}
-.wm-slide{position:absolute;left:2cqw;bottom:1cqw;font-size:1.2cqw;opacity:.55;font-weight:700}
 .num-slide{position:absolute;right:2cqw;bottom:1cqw;font-size:1.3cqw;opacity:.65;font-weight:700}
 .math-frac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:-.35em;margin:0 2px;line-height:1.05}
 .math-frac .num{border-bottom:1px solid currentColor;padding:0 2px;font-size:.85em}
@@ -265,7 +262,6 @@ const DECK_HTML_JS = `
     var bg = sl.kind === "title" ? hex(P.soft) : sl.kind === "thanks" ? hex(P.accent) : "#fff";
     var dark = sl.kind === "thanks" || Boolean(sl.takeaway);
     return '<div class="slide-inner" style="background:'+bg+';color:'+hex(P.ink)+'">' + body
-      + (D.watermark ? '<span class="wm-slide" style="color:'+(dark?"#fff":hex(P.muted))+'">Mekty</span>' : '')
       + '<span class="num-slide" style="color:'+(dark?"#fff":hex(P.muted))+'">'+(idx+1)+' / '+SLIDES.length+'</span>'
       + '</div>';
   }

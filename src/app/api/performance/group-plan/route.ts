@@ -5,7 +5,8 @@ import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { reserveQuotaOrResponse } from "@/lib/billing/quota";
 import { listRecords } from "@/lib/performance/repo";
 import { factsHash } from "@/lib/performance/explain";
-import { buildGroupFacts, cacheGet, cacheSet, runGroupPlan, type GroupPlanResult } from "@/lib/performance/recommend";
+import { buildGroupFacts, cacheGet, cacheSet, runGroupPlan, withGroupNames, type GroupPlanResult } from "@/lib/performance/recommend";
+import { getThresholds } from "@/lib/performance/settings";
 import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 export const runtime = "nodejs";
@@ -37,23 +38,24 @@ export async function POST(request: Request) {
   });
   if (!guard.allowed) return guardErrorResponse(guard);
 
-  let records;
+  let records, th;
   try {
-    records = await listRecords(auth.user.id, { className, subject });
+    [records, th] = await Promise.all([listRecords(auth.user.id, { className, subject }), getThresholds(auth.user.id)]);
   } catch {
     return NextResponse.json({ error: locale === "kk" ? "Үлгерім деректері уақытша қолжетімсіз." : "Данные успеваемости временно недоступны." }, { status: 503 });
   }
-  const { facts, students } = buildGroupFacts(records, className, subject, topic, studentKeys, locale);
+  const { facts, students } = buildGroupFacts(records, className, subject, topic, studentKeys, locale, th);
   if (!students.length) return NextResponse.json({ error: locale === "kk" ? "Топта осы тақырып бойынша олқылығы бар оқушы жоқ." : "В группе нет учеников с пробелом по этой теме." }, { status: 404 });
 
+  // Ключ хешируется в cacheSet; в кэше — план с метками S1…, имена подставляются здесь.
   const cacheKey = ["group", auth.user.id, className, subject, topic, locale, factsHash(facts), students.join("|")].join("|");
-  const cached = cacheGet<GroupPlanResult>(cacheKey);
-  if (cached) return NextResponse.json(cached);
+  const cached = await cacheGet<GroupPlanResult>(cacheKey);
+  if (cached) return NextResponse.json(withGroupNames(cached, students));
 
   const quota = await reserveQuotaOrResponse(auth.user, "assist");
   if (!quota.ok) return quota.response;
-  const result = await runGroupPlan(facts, students, topic, locale);
+  const result = await runGroupPlan(facts, topic, locale);
   await quota.reservation.finalize(result.source === "ai").catch(() => {});
-  if (result.source === "ai") cacheSet(cacheKey, result);
-  return NextResponse.json(result);
+  if (result.source === "ai") await cacheSet(cacheKey, result);
+  return NextResponse.json(withGroupNames(result, students));
 }

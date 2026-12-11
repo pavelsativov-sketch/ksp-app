@@ -7,24 +7,29 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { SignJWT, jwtVerify } from "jose";
 import type { Collection } from "mongodb";
 import { cookies } from "next/headers";
 import QRCode from "qrcode";
 import { getDb, COL } from "@/lib/mongo";
 import {
-  getSessionSecretBytes,
-  OS_2FA_MAX_AGE_JWT,
+  authCookieOptions,
+  OS_2FA_COOKIE_NAME,
   OS_2FA_MAX_AGE_SECONDS,
+  inspectOs2faForSession,
+  inspectSessionToken,
+  SESSION_COOKIE_NAME,
+  signOs2faToken,
 } from "@/lib/session-token";
 
-export const OS_2FA_COOKIE_NAME = "mekty_os_2fa";
+export { OS_2FA_COOKIE_NAME };
 const TOTP_STEP_SECONDS = 30;
 const TOTP_DIGITS = 6;
 const TOTP_WINDOW = 1; // ±30 секунд для компенсации рассинхрона часов
 const BACKUP_CODES_COUNT = 8;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60_000;
+/** Сколько живёт новый ключ при перепривязке аутентификатора, пока его не подтвердили кодом. */
+const PENDING_REBIND_TTL_MS = 15 * 60_000;
 const DEV_ENCRYPTION_FALLBACK = "ksp-app-development-secret-only";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -35,6 +40,8 @@ export interface OsTwoFactorDoc {
   enabled: boolean;
   secret_enc?: string | null;
   pending_secret_enc?: string | null;
+  /** Когда создан pending-ключ перепривязки (для уже включённой 2FA). */
+  pending_created_at?: Date | null;
   verified_at?: Date | null;
   last_used_step?: number | null;
   backup_salt?: string | null;
@@ -226,24 +233,12 @@ export function generateBackupCodes(): { codes: string[]; salt: string; hashes: 
   return { codes, salt, hashes };
 }
 
-// ── OS 2FA Unlock Cookie (JWT, SameSite=Strict) ────────────────────────────
+// ── OS 2FA Unlock Cookie (JWT, SameSite=Lax — см. обоснование в session-token.ts) ──
 
 export async function issueOs2faCookie(userId: string): Promise<void> {
-  const token = await new SignJWT({ sub: userId, scope: "os-2fa" })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime(OS_2FA_MAX_AGE_JWT)
-    .sign(getSessionSecretBytes());
-
+  const token = await signOs2faToken(userId);
   const store = await cookies();
-  store.set(OS_2FA_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "strict",
-    secure: process.env.NODE_ENV === "production",
-    priority: "high",
-    path: "/",
-    maxAge: OS_2FA_MAX_AGE_SECONDS,
-  });
+  store.set(OS_2FA_COOKIE_NAME, token, authCookieOptions(OS_2FA_MAX_AGE_SECONDS));
 }
 
 export async function clearOs2faCookie(): Promise<void> {
@@ -255,28 +250,12 @@ export async function clearOs2faCookie(): Promise<void> {
   }
 }
 
-export async function verifyOs2faToken(token: string | undefined, expectedUserId?: string): Promise<string | null> {
-  if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, getSessionSecretBytes(), {
-      algorithms: ["HS256"],
-      maxTokenAge: OS_2FA_MAX_AGE_JWT,
-    });
-    if (payload.scope !== "os-2fa") return null;
-    if (!payload.sub || !/^[0-9a-f]{24}$/i.test(payload.sub)) return null;
-    if (expectedUserId && payload.sub !== expectedUserId) return null;
-    return payload.sub;
-  } catch {
-    return null;
-  }
-}
-
 /** Проверяет, разблокирована ли ОС в текущей сессии для данного пользователя. */
 export async function isOs2faUnlocked(userId: string): Promise<boolean> {
   const store = await cookies();
-  const token = store.get(OS_2FA_COOKIE_NAME)?.value;
-  const sub = await verifyOs2faToken(token, userId);
-  if (!sub) return false;
+  const session = await inspectSessionToken(store.get(SESSION_COOKIE_NAME)?.value);
+  if (!session || session.subject !== userId) return false;
+  if (!(await inspectOs2faForSession(store.get(OS_2FA_COOKIE_NAME)?.value, session))) return false;
 
   const db = await getDb();
   const doc = await db.collection<OsTwoFactorDoc>(COL.osTwoFactor).findOne(
@@ -288,7 +267,7 @@ export async function isOs2faUnlocked(userId: string): Promise<boolean> {
 
 // ── Бизнес-логика настройки и проверки 2FA ─────────────────────────────────
 
-async function writeSecurityAudit(userId: string, action: string, meta?: Record<string, unknown>): Promise<void> {
+export async function writeSecurityAudit(userId: string, action: string, meta?: Record<string, unknown>): Promise<void> {
   try {
     const db = await getDb();
     await db.collection(COL.auditLog).insertOne({
@@ -468,6 +447,31 @@ export async function verifyAndUnlockOs2fa(
   }
 
   // Ветка 3: Стандартный вход с 6-значным TOTP-кодом
+  const checked = await consumeEnabledTotp(col, doc, rawCode, now);
+  if (!checked.ok) return checked;
+  await issueOs2faCookie(userId);
+  await writeSecurityAudit(userId, "os_2fa_verified");
+  return { ok: true, newlyEnrolled: false, backupCodesRemaining: doc.backup_hashes?.length ?? 0 };
+}
+
+type Os2faFailure = { ok: false; error: string; status: number; lockedUntil?: string };
+
+/** Проверяет TOTP-код включённой 2FA (анти-replay, счётчик неудач); при успехе фиксирует шаг. */
+async function consumeEnabledTotp(
+  col: Collection<OsTwoFactorDoc>,
+  doc: OsTwoFactorDoc,
+  rawCode: string,
+  now: Date,
+): Promise<{ ok: true } | Os2faFailure> {
+  const userId = doc.user_id;
+  if (doc.locked_until && doc.locked_until > now) {
+    return {
+      ok: false,
+      error: "Слишком много неверных попыток 2FA. Попробуйте позже.",
+      status: 429,
+      lockedUntil: doc.locked_until.toISOString(),
+    };
+  }
   if (!doc.secret_enc) {
     return { ok: false, error: "Ключ 2FA повреждён. Обратитесь к администратору.", status: 500 };
   }
@@ -485,12 +489,109 @@ export async function verifyAndUnlockOs2fa(
       status: 400,
     };
   }
+  await col.updateOne(
+    { user_id: userId },
+    { $set: { last_used_step: matchedStep, failed_attempts: 0, locked_until: null, updated_at: now } },
+  );
+  return { ok: true };
+}
 
+// ── Управление 2FA из профиля и админки ────────────────────────────────────
+
+export interface Os2faSummary {
+  enabled: boolean;
+  verifiedAt: string | null;
+  backupCodesRemaining: number;
+}
+
+export async function getOs2faSummary(userId: string): Promise<Os2faSummary> {
+  const db = await getDb();
+  const doc = await db.collection<OsTwoFactorDoc>(COL.osTwoFactor).findOne(
+    { user_id: userId },
+    { projection: { enabled: 1, verified_at: 1, backup_hashes: 1 } },
+  );
+  return {
+    enabled: Boolean(doc?.enabled),
+    verifiedAt: doc?.enabled && doc.verified_at ? doc.verified_at.toISOString() : null,
+    backupCodesRemaining: doc?.enabled ? (doc.backup_hashes?.length ?? 0) : 0,
+  };
+}
+
+/** Подтверждение личности текущим 6-значным кодом включённой 2FA. */
+export async function verifyCurrentOs2faCode(userId: string, rawCode: string): Promise<{ ok: true } | Os2faFailure> {
+  const db = await getDb();
+  const col = db.collection<OsTwoFactorDoc>(COL.osTwoFactor);
+  const doc = await col.findOne({ user_id: userId, enabled: true });
+  if (!doc) return { ok: false, error: "Двухфакторная защита ещё не настроена.", status: 400 };
+  return consumeEnabledTotp(col, doc, rawCode, new Date());
+}
+
+/** Новые 8 резервных кодов взамен старых. Вызывать только после подтверждения личности. */
+export async function regenerateOs2faBackupCodes(userId: string): Promise<string[] | null> {
+  const db = await getDb();
+  const { codes, salt, hashes } = generateBackupCodes();
+  const res = await db.collection<OsTwoFactorDoc>(COL.osTwoFactor).updateOne(
+    { user_id: userId, enabled: true },
+    { $set: { backup_salt: salt, backup_hashes: hashes, updated_at: new Date() } },
+  );
+  if (res.matchedCount === 0) return null;
+  await writeSecurityAudit(userId, "os_2fa_backup_regenerated");
+  return codes;
+}
+
+/** Шаг 1 перепривязки: новый ключ и QR (старый продолжает работать до подтверждения). */
+export async function startOs2faRebind(
+  userId: string,
+  email: string,
+): Promise<{ qrDataUrl: string; manualSecret: string } | null> {
+  const db = await getDb();
+  const now = new Date();
+  const plainSecret = generateTotpSecret();
+  const res = await db.collection<OsTwoFactorDoc>(COL.osTwoFactor).updateOne(
+    { user_id: userId, enabled: true },
+    { $set: { pending_secret_enc: encryptTotpSecret(plainSecret), pending_created_at: now, updated_at: now } },
+  );
+  if (res.matchedCount === 0) return null;
+  await writeSecurityAudit(userId, "os_2fa_rebind_started");
+  const qrDataUrl = await generateQrDataUrl(buildOtpAuthUri(email, plainSecret, "Mekty OS"));
+  return { qrDataUrl, manualSecret: plainSecret };
+}
+
+/** Шаг 2 перепривязки: код из нового приложения заменяет ключ и выдаёт новые резервные коды. */
+export async function confirmOs2faRebind(
+  userId: string,
+  rawCode: string,
+): Promise<{ ok: true; backupCodes: string[] } | Os2faFailure> {
+  const db = await getDb();
+  const col = db.collection<OsTwoFactorDoc>(COL.osTwoFactor);
+  const now = new Date();
+  const doc = await col.findOne({ user_id: userId, enabled: true });
+  if (doc?.locked_until && doc.locked_until > now) {
+    return { ok: false, error: "Слишком много неверных попыток 2FA. Попробуйте позже.", status: 429, lockedUntil: doc.locked_until.toISOString() };
+  }
+  const fresh = doc?.pending_created_at && now.getTime() - doc.pending_created_at.getTime() < PENDING_REBIND_TTL_MS;
+  const plainSecret = doc?.pending_secret_enc && fresh ? decryptTotpSecret(doc.pending_secret_enc) : null;
+  if (!doc || !plainSecret) {
+    return { ok: false, error: "Новый QR-код устарел. Начните перепривязку заново.", status: 400 };
+  }
+  const matchedStep = verifyTotpCode(plainSecret, rawCode, now.getTime(), null);
+  if (matchedStep === null) {
+    await recordFailedAttempt(col, userId, doc.failed_attempts ?? 0, now);
+    await writeSecurityAudit(userId, "os_2fa_rebind_failed");
+    return { ok: false, error: "Неверный код из нового приложения. Проверьте время на телефоне.", status: 400 };
+  }
+  const { codes, salt, hashes } = generateBackupCodes();
   await col.updateOne(
     { user_id: userId },
     {
       $set: {
+        secret_enc: doc.pending_secret_enc,
+        pending_secret_enc: null,
+        pending_created_at: null,
+        verified_at: now,
         last_used_step: matchedStep,
+        backup_salt: salt,
+        backup_hashes: hashes,
         failed_attempts: 0,
         locked_until: null,
         updated_at: now,
@@ -498,8 +599,23 @@ export async function verifyAndUnlockOs2fa(
     },
   );
   await issueOs2faCookie(userId);
-  await writeSecurityAudit(userId, "os_2fa_verified");
-  return { ok: true, newlyEnrolled: false, backupCodesRemaining: doc.backup_hashes?.length ?? 0 };
+  await writeSecurityAudit(userId, "os_2fa_rebound");
+  return { ok: true, backupCodes: codes };
+}
+
+/**
+ * Полный сброс привязки 2FA (админ или сброс пароля по почте): при следующем
+ * входе пользователь заново сканирует QR-код. Возвращает true, если привязка была.
+ */
+export async function resetOs2faBinding(
+  userId: string,
+  reason: "admin_reset" | "password_reset",
+  actorId?: string,
+): Promise<boolean> {
+  const db = await getDb();
+  const res = await db.collection<OsTwoFactorDoc>(COL.osTwoFactor).deleteOne({ user_id: userId });
+  await writeSecurityAudit(userId, "os_2fa_reset", { reason, ...(actorId ? { actor_id: actorId } : {}) });
+  return res.deletedCount > 0;
 }
 
 async function recordFailedAttempt(

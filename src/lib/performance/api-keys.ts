@@ -70,6 +70,11 @@ export async function revokeApiKey(ownerId: string, id: string): Promise<boolean
   return res.deletedCount === 1;
 }
 
+/** «Отозвать все API-ключи» учителя; возвращает число удалённых. */
+export async function revokeAllApiKeys(ownerId: string): Promise<number> {
+  return (await (await col()).deleteMany({ owner_id: ownerId })).deletedCount;
+}
+
 /** Bearer-ключ → владелец (и отметка последнего использования). */
 export async function resolveApiKey(key: string): Promise<{ ownerId: string; keyId: string } | null> {
   if (!key.startsWith(KEY_PREFIX) || key.length > 200) return null;

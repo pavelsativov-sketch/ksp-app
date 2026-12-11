@@ -59,7 +59,7 @@ describe("Section 3D Guides catalog & one-time modal", () => {
     expect(Object.keys(SECTION_GUIDES).length).toBeGreaterThanOrEqual(16);
   });
 
-  it("opens once on first visit, walks through 3 steps, and does not reopen on next visit", () => {
+  it("opens once on first visit, walks through 3 steps, and does not reopen on next visit", async () => {
     const userKey = "teacher@school.kz";
     const { rerender, unmount } = render(
       <Section3DGuide pathname="/dashboard" userKey={userKey} locale="ru" />,
@@ -67,8 +67,9 @@ describe("Section 3D Guides catalog & one-time modal", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(350);
+      await vi.dynamicImportSettled();
     });
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -93,21 +94,33 @@ describe("Section 3D Guides catalog & one-time modal", () => {
     const { rerender: rerenderSecond } = render(
       <Section3DGuide pathname="/dashboard" userKey={userKey} locale="ru" />,
     );
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(500);
+      await vi.dynamicImportSettled();
     });
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Но при переходе в новый раздел (/library) гид открывается разово для него!
+    // В тот же день новый раздел (/library) сам гид не открывает — не больше одного автопоказа в день
     rerenderSecond(<Section3DGuide pathname="/library" userKey={userKey} locale="ru" />);
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(350);
+      await vi.dynamicImportSettled();
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // На следующий день гид нового раздела открывается разово
+    window.localStorage.setItem(`mekty:guide-auto-day:${userKey}`, "2000-01-01");
+    rerenderSecond(<Section3DGuide pathname="/kits" userKey={userKey} locale="ru" />);
+    rerenderSecond(<Section3DGuide pathname="/library" userKey={userKey} locale="ru" />);
+    await act(async () => {
+      vi.advanceTimersByTime(350);
+      await vi.dynamicImportSettled();
     });
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("Открытая коллекция уроков коллег")).toBeInTheDocument();
   });
 
-  it("supports manual replay via replayNonce and suppresses auto-open over OS 2FA gate", () => {
+  it("supports manual replay via replayNonce and suppresses auto-open over OS 2FA gate", async () => {
     const userKey = "teacher2@school.kz";
     const gate = document.createElement("div");
     gate.setAttribute("data-os-2fa-gate", "true");
@@ -116,8 +129,9 @@ describe("Section 3D Guides catalog & one-time modal", () => {
     const { rerender } = render(
       <Section3DGuide pathname="/school/workspace" userKey={userKey} locale="kk" replayNonce={0} />,
     );
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(400);
+      await vi.dynamicImportSettled();
     });
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -125,8 +139,9 @@ describe("Section 3D Guides catalog & one-time modal", () => {
     rerender(
       <Section3DGuide pathname="/school/workspace" userKey={userKey} locale="kk" replayNonce={1} />,
     );
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(50);
+      await vi.dynamicImportSettled();
     });
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("2FA қорғалған жұмыс кеңістігі")).toBeInTheDocument();

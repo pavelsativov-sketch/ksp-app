@@ -1,3 +1,4 @@
+import { batchApprovalTools } from './batch-approval';
 import { browserTools } from './browser';
 import { fileSystemTools } from './file-system';
 import { performanceTools } from './performance';
@@ -19,6 +20,7 @@ export const tools = {
   ...fileSystemTools,
   ...productTools,
   ...performanceTools,
+  ...batchApprovalTools,
 };
 
 export type ToolName = keyof typeof tools;

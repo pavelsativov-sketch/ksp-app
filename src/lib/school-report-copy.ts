@@ -38,14 +38,7 @@ export const schoolReportCopy: Record<Locale, {
   subjectClass: string;
   completedLessons: string;
   totalLessons: string;
-  vskSection: string;
-  inspection: string;
-  score: string;
-  status: string;
   noSubject: string;
-  noTeacher: string;
-  completed: string;
-  draft: string;
   csvDownload: string;
   print: string;
   reportsTitle: string;
@@ -57,13 +50,33 @@ export const schoolReportCopy: Record<Locale, {
   summaryAria: string;
   attendanceNote: string;
   qualityNote: string;
+  qualityScoreNote: string;
   curriculumNote: string;
   attendanceEmpty: string;
   qualityEmpty: string;
   curriculumEmpty: string;
-  vskEmpty: string;
-  vskNote: string;
   restricted: string;
+  allClasses: string;
+  allSubjects: string;
+  lowData: string;
+  smallGroupNote: string;
+  perfSection: string;
+  perfLead: string;
+  perfEmpty: string;
+  matrix: string;
+  matrixHint: string;
+  hard: string;
+  declining: string;
+  noDecline: string;
+  weeks: string;
+  perWeek: string;
+  below: string;
+  studentsShort: string;
+  recordsShort: string;
+  teachersWithData: string;
+  qualityShort: string;
+  gapsShort: string;
+  qualityShareHeader: string;
 }> = {
   ru: {
     reportTitle: "Отчёт школы",
@@ -103,32 +116,45 @@ export const schoolReportCopy: Record<Locale, {
     subjectClass: "Предмет · класс",
     completedLessons: "Пройдено уроков",
     totalLessons: "Всего уроков",
-    vskSection: "Внутришкольный контроль",
-    inspection: "Проверка",
-    score: "Балл",
-    status: "Статус",
     noSubject: "Без предмета",
-    noTeacher: "Педагог",
-    completed: "Завершено",
-    draft: "Черновик",
     csvDownload: "Скачать CSV",
     print: "Печать",
-    reportsTitle: "Отчёты",
-    reportsLead: "Сводные показатели по данным школы. Идентификаторы учащихся и индивидуальные оценки в этот отчёт не включены.",
+    reportsTitle: "Отчёт школы",
+    reportsLead: "Сводные показатели по журналу школы и результатам, загруженным учителями. ФИО учащихся и индивидуальные оценки в отчёт не включены.",
     schoolYear: "учебный год",
     reportsKicker: "Аналитика школы",
     noReportData: "Пока нет данных для отчёта",
     noReportDataHint: "Добавьте учащихся, отметки посещаемости, оценки или учебные программы. Отчёт обновится автоматически.",
     summaryAria: "Сводные показатели",
     attendanceNote: "Доля присутствующих среди сохранённых отметок",
-    qualityNote: "Среднее score/max_score по сохранённым оценкам",
+    qualityNote: "Доля учащихся со средним результатом ≥ 70 % от максимума («4» и «5»); рядом — средний процент",
+    qualityScoreNote: "Доля учащихся со средним результатом на «4» и «5» (≥ 7 из 10, т. е. ≥ 70 % от максимума)",
     curriculumNote: "Завершённые уроки / все уроки в КТП",
     attendanceEmpty: "Отметок посещаемости пока нет.",
     qualityEmpty: "Оценок пока нет.",
     curriculumEmpty: "Учебных программ пока нет.",
-    vskEmpty: "Проверок пока нет.",
-    vskNote: "Сводка завершённых проверок",
     restricted: "Доступ к сводным школьным отчётам ограничен полномочиями директора и заместителя.",
+    allClasses: "Все классы",
+    allSubjects: "Все предметы",
+    lowData: "мало данных",
+    smallGroupNote: "Группы меньше 5 учеников скрыты, чтобы нельзя было вычислить конкретного ребёнка.",
+    perfSection: "Результаты из аналитики учителей",
+    perfLead: "Работы, загруженные учителями школы в «Аналитику успеваемости»: только сводные показатели, без ФИО.",
+    perfEmpty: "Учителя школы ещё не загрузили результаты в аналитику за этот период.",
+    matrix: "Класс × предмет",
+    matrixHint: "Средний % освоения; ниже — доля качества (средний ≥ 70 %) и доля учеников с пробелами (тема < 50 %).",
+    hard: "Самые трудные темы",
+    declining: "Классы со снижением",
+    noDecline: "Устойчивого снижения не видно.",
+    weeks: "нед.",
+    perWeek: "п.п./нед.",
+    below: "с пробелом",
+    studentsShort: "уч.",
+    recordsShort: "записей",
+    teachersWithData: "Учителей с данными",
+    qualityShort: "качество",
+    gapsShort: "пробелы",
+    qualityShareHeader: "Качество знаний (доля учащихся со средним ≥ 70 %)",
   },
   kk: {
     reportTitle: "Мектеп есебі",
@@ -168,31 +194,44 @@ export const schoolReportCopy: Record<Locale, {
     subjectClass: "Пән · сынып",
     completedLessons: "Өтілген сабақтар",
     totalLessons: "Барлық сабақ",
-    vskSection: "Мектепішілік бақылау",
-    inspection: "Тексеру",
-    score: "Ұпай",
-    status: "Мәртебе",
     noSubject: "Пән көрсетілмеген",
-    noTeacher: "Педагог",
-    completed: "Аяқталды",
-    draft: "Жоба",
     csvDownload: "CSV жүктеу",
     print: "Басып шығару",
-    reportsTitle: "Есептер",
-    reportsLead: "Мектеп деректеріне негізделген жиынтық көрсеткіштер. Оқушы идентификаторлары мен жеке бағалар бұл есепке енгізілмеген.",
+    reportsTitle: "Мектеп есебі",
+    reportsLead: "Мектеп журналы мен мұғалімдер жүктеген нәтижелер бойынша жиынтық көрсеткіштер. Оқушылардың аты-жөні мен жеке бағалары есепке енгізілмеген.",
     schoolYear: "оқу жылы",
     reportsKicker: "Мектеп аналитикасы",
     noReportData: "Есепке әзірге дерек жоқ",
     noReportDataHint: "Оқушыларды, қатысу белгілерін, бағаларды немесе оқу бағдарламаларын қосыңыз. Есеп автоматты түрде жаңартылады.",
     summaryAria: "Жиынтық көрсеткіштер",
     attendanceNote: "Сақталған қатысу белгілерінің ішіндегі қатысқандар үлесі",
-    qualityNote: "Сақталған бағалар бойынша score/max_score орташа мәні",
+    qualityNote: "Орташа нәтижесі ең жоғары балдың ≥ 70 % («4» және «5») оқушылар үлесі; қасында — орташа пайыз",
+    qualityScoreNote: "Орташа нәтижесі «4» және «5» (10-нан ≥ 7, яғни ең жоғары балдың ≥ 70 %) оқушылар үлесі",
     curriculumNote: "Орындалған сабақтар / КТЖ-дегі барлық сабақ",
     attendanceEmpty: "Қатысу белгілері әзірге жоқ.",
     qualityEmpty: "Бағалар әзірге жоқ.",
     curriculumEmpty: "Оқу бағдарламалары әзірге жоқ.",
-    vskEmpty: "Тексерулер әзірге жоқ.",
-    vskNote: "Аяқталған тексерулердің жиынтығы",
     restricted: "Мектеп бойынша жиынтық есептерге директор мен орынбасардың өкілеттігімен ғана қол жеткізуге болады.",
+    allClasses: "Барлық сынып",
+    allSubjects: "Барлық пән",
+    lowData: "дерек аз",
+    smallGroupNote: "Нақты баланы анықтап қоймас үшін 5 оқушыдан аз топтар жасырылған.",
+    perfSection: "Мұғалімдер талдауындағы нәтижелер",
+    perfLead: "Мектеп мұғалімдері «Үлгерім талдауына» жүктеген жұмыстар: тек жиынтық көрсеткіштер, аты-жөнсіз.",
+    perfEmpty: "Бұл кезеңде мектеп мұғалімдері талдауға нәтиже жүктемеген.",
+    matrix: "Сынып × пән",
+    matrixHint: "Орташа меңгеру %; төменде — сапа үлесі (орташа ≥ 70 %) және олқылығы бар оқушылар үлесі (тақырып < 50 %).",
+    hard: "Ең қиын тақырыптар",
+    declining: "Нәтижесі төмендеген сыныптар",
+    noDecline: "Тұрақты төмендеу байқалмайды.",
+    weeks: "апта",
+    perWeek: "т.б./апта",
+    below: "олқылықпен",
+    studentsShort: "оқушы",
+    recordsShort: "жазба",
+    teachersWithData: "Деректері бар мұғалім",
+    qualityShort: "сапа",
+    gapsShort: "олқылық",
+    qualityShareHeader: "Білім сапасы (орташасы ≥ 70 % оқушылар үлесі)",
   },
 };

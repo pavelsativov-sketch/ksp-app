@@ -1,6 +1,7 @@
 import { ObjectId, type Filter } from "mongodb";
 import { getDb, COL } from "./mongo";
 import type { StudentDoc } from "./school";
+import { qualityShare } from "./school/quality";
 
 export interface AttendanceRecord {
   _id?: ObjectId;
@@ -54,36 +55,24 @@ export interface CurriculumLesson {
   notes?: string;
 }
 
-export interface VskInspection {
-  _id?: ObjectId;
-  school_id: string;
-  inspector_id: string;
-  inspector_name: string;
-  teacher_id: string;
-  teacher_name: string;
-  subject: string;
-  class_name: string;
-  date: string;
-  direction: string; // e.g. "Посещение урока", "Проверка документации"
-  checklist: VskCheckItem[];
-  overall_score: number; // 0-100
-  findings: string;
-  recommendations: string;
-  status: 'draft' | 'completed';
-  created_at: Date;
-}
-
-export interface VskCheckItem {
-  criterion: string;
-  score: number; // 0-5
-  max_score: number;
-  comment?: string;
-}
-
 export interface Issue {
-  type: string;
-  description: string;
+  type: 'attendance' | 'grades' | 'curriculum';
+  /** Значение показателя в процентах — текст строит issueText на языке интерфейса. */
+  value: number;
   severity: 'high' | 'medium' | 'low';
+}
+
+/** Текст проблемы на русском или казахском. */
+export function issueText(issue: Pick<Issue, 'type' | 'value'>, locale: 'ru' | 'kk'): string {
+  const kk = locale === 'kk';
+  switch (issue.type) {
+    case 'attendance':
+      return kk ? `Қатысу ${issue.value}% — 85% нормасынан төмен` : `Посещаемость ${issue.value}% — ниже нормы 85%`;
+    case 'grades':
+      return kk ? `Білім сапасы ${issue.value}% — мақсатты 60%-дан төмен` : `Качество знаний ${issue.value}% — ниже целевых 60%`;
+    case 'curriculum':
+      return kk ? `КТЖ бойынша сабақтардың ${issue.value}%-ы өтілді` : `По КТП пройдено ${issue.value}% уроков`;
+  }
 }
 
 // Analytics functions
@@ -107,11 +96,29 @@ export async function getAttendanceByClass(schoolId: string, className: string, 
   }).toArray();
 }
 
-/** Посещаемость по классам: % present на класс (по всей истории). */
-export async function getAttendancePerClass(schoolId: string): Promise<{ className: string; rate: number; total: number }[]> {
+export interface AttendanceScope {
+  /** Включительные границы YYYY-MM-DD. */
+  from?: string;
+  to?: string;
+  /** undefined — вся школа; [] — нет доступных классов. */
+  classNames?: readonly string[];
+}
+
+function attendanceMatch(schoolId: string, scope: AttendanceScope): Filter<AttendanceRecord> {
+  const match: Filter<AttendanceRecord> = { school_id: schoolId };
+  if (scope.from || scope.to) {
+    match.date = { ...(scope.from ? { $gte: scope.from } : {}), ...(scope.to ? { $lte: scope.to } : {}) };
+  }
+  if (scope.classNames) match.class_name = { $in: [...scope.classNames] };
+  return match;
+}
+
+/** Посещаемость по классам: % present на класс за период и в пределах доступных классов. */
+export async function getAttendancePerClass(schoolId: string, scope: AttendanceScope = {}): Promise<{ className: string; rate: number; total: number }[]> {
+  if (scope.classNames?.length === 0) return [];
   const db = await getDb();
   const rows = await db.collection<AttendanceRecord>(COL.attendance).aggregate<{ _id: string; present: number; total: number }>([
-    { $match: { school_id: schoolId } },
+    { $match: attendanceMatch(schoolId, scope) },
     { $group: { _id: "$class_name", present: { $sum: { $cond: [{ $eq: ["$status", "present"] }, 1, 0] } }, total: { $sum: 1 } } },
     { $sort: { _id: 1 } },
   ]).toArray();
@@ -119,10 +126,11 @@ export async function getAttendancePerClass(schoolId: string): Promise<{ classNa
 }
 
 /** Посещаемость по дням (для мини-графика): дата → % present. */
-export async function getAttendancePerDay(schoolId: string): Promise<{ date: string; rate: number }[]> {
+export async function getAttendancePerDay(schoolId: string, scope: AttendanceScope = {}): Promise<{ date: string; rate: number }[]> {
+  if (scope.classNames?.length === 0) return [];
   const db = await getDb();
   const rows = await db.collection<AttendanceRecord>(COL.attendance).aggregate<{ _id: string; present: number; total: number }>([
-    { $match: { school_id: schoolId } },
+    { $match: attendanceMatch(schoolId, scope) },
     { $group: { _id: "$date", present: { $sum: { $cond: [{ $eq: ["$status", "present"] }, 1, 0] } }, total: { $sum: 1 } } },
     { $sort: { _id: 1 } },
   ]).toArray();
@@ -153,66 +161,6 @@ export async function getCurriculumProgress(schoolId: string, teacherId?: string
   return db.collection<CurriculumDoc>(COL.curriculum).find(filter).toArray();
 }
 
-/**
- * Сводка по ВШК.
- *
- * Параметр `period` РАНЬШЕ полностью игнорировался: функция подписывала его,
- * а запрос шёл без фильтра по дате. Вызывающий код запрашивал сводку за
- * период и получал все проверки школы за всё время — цифры на дашборде были
- * завышены, а учитель не мог понять, почему «за четверть» столько же
- * проверок, сколько за год.
- *
- * Период задаётся как `ГГГГ-ММ` или `ГГГГ-ММ..ГГГГ-ММ`.
- */
-export async function getVskSummary(schoolId: string, period?: string, teacherId?: string): Promise<VskInspection[]> {
-  const db = await getDb();
-  const filter: Record<string, unknown> = { school_id: schoolId };
-  if (teacherId) filter.teacher_id = teacherId;
-
-  const range = parsePeriodRange(period);
-  if (range) {
-    filter.date = { $gte: range.from, $lte: range.to };
-  }
-
-  return db.collection<VskInspection>(COL.vskInspections).find(filter).toArray();
-}
-
-/**
- * Разбирает «ГГГГ-ММ» или «ГГГГ-ММ..ГГГГ-ММ» в границы дат (строки YYYY-MM).
- * Возвращает null для пустого/некорректного значения — тогда фильтр не
- * добавляется и поведение совпадает с прежним.
- */
-export function parsePeriodRange(
-  period?: string,
-): { from: string; to: string } | null {
-  if (!period) return null;
-  const raw = period.trim();
-  if (!raw) return null;
-
-  if (raw.includes("..")) {
-    const [fromRaw, toRaw] = raw.split("..", 2);
-    const from = normalizeMonth(fromRaw ?? "");
-    const to = normalizeMonth(toRaw ?? "");
-    if (!from || !to) return null;
-    return from <= to ? { from, to } : { from: to, to: from };
-  }
-
-  const month = normalizeMonth(raw);
-  if (!month) return null;
-  const [year, mon] = month.split("-").map(Number) as [number, number];
-  const lastDay = new Date(Date.UTC(year, mon, 0)).getUTCDate();
-  return { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}` };
-}
-
-function normalizeMonth(value: string): string | null {
-  const m = value.trim().match(/^(\d{4})-(\d{1,2})$/);
-  if (!m) return null;
-  const year = Number(m[1]);
-  const month = Number(m[2]);
-  if (month < 1 || month > 12) return null;
-  return `${year}-${String(month).padStart(2, "0")}`;
-}
-
 export interface SchoolOverview {
   hasData: boolean;
   students: number;
@@ -220,23 +168,21 @@ export interface SchoolOverview {
   classes: number;
   /** % посещаемости за всю собранную историю (present / все записи). */
   attendanceRate: number | null;
-  /** Среднее качество знаний: score/max по всем оценкам, 0..1. */
+  /** Качество знаний: доля учащихся со средним ≥ 70 % от максимума («4» и «5», ≥ 7 из 10), 0..1. */
   qualityScore: number | null;
   /** Доля пройденных уроков по КТП (status=completed), 0..1. */
   curriculumProgress: number | null;
-  /** Средний балл ВШК по проверкам, 0..100. */
-  vskAverage: number | null;
   score: number;
   issues: Issue[];
   warnings: Issue[];
 }
 
-/** Реальная сводка по школе из коллекций (не мок): посещаемость + оценки + КТП + ВШК. */
+/** Реальная сводка по школе из коллекций (не мок): посещаемость + оценки + КТП. */
 export async function getSchoolOverview(schoolId: string): Promise<SchoolOverview> {
   const db = await getDb();
   const since = new Date(Date.now() - 60 * 24 * 3600_000);
 
-  const [students, teachers, classes, attendance, quality, curriculum, vsk] = await Promise.all([
+  const [students, teachers, classes, attendance, studentAverages, curriculum] = await Promise.all([
     db.collection(COL.students).countDocuments({ school_id: schoolId, $or: [{ status: 'active' }, { status: { $exists: false } }] }),
     db.collection(COL.schoolMembers).countDocuments({ school_id: schoolId, role: { $in: ['teacher', 'director', 'deputy'] } }),
     db.collection<StudentDoc>(COL.students).distinct('class_name', { school_id: schoolId, $or: [{ status: 'active' }, { status: { $exists: false } }] }),
@@ -245,29 +191,21 @@ export async function getSchoolOverview(schoolId: string): Promise<SchoolOvervie
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]).toArray(),
     db.collection<GradeRecord>(COL.schoolGrades).aggregate<{ avg: number | null }>([
-      // Защита знаменателя. Раньше здесь стоял голый $divide: при
-      // max_score = 0 (или отсутствии поля) он давал NaN/ошибку, и весь
-      // $group падал — то есть дашборд школы отдавал 500 из-за одной
-      // некорректно заведённой оценки.
+      // max_score > 0: голый $divide на нуле валил весь $group (и дашборд).
       { $match: { school_id: schoolId, max_score: { $gt: 0 } } },
-      { $group: { _id: null, avg: { $avg: { $divide: ['$score', '$max_score'] } } } },
+      { $group: { _id: '$student_id', avg: { $avg: { $divide: ['$score', '$max_score'] } } } },
     ]).toArray(),
     db.collection<CurriculumDoc>(COL.curriculum).find({ school_id: schoolId }).toArray(),
-    db.collection<VskInspection>(COL.vskInspections).aggregate<{ avg: number | null }>([
-      { $match: { school_id: schoolId, status: 'completed' } },
-      { $group: { _id: null, avg: { $avg: '$overall_score' } } },
-    ]).toArray(),
   ]);
 
   const totalMarks = attendance.reduce((s, r) => s + r.count, 0);
   const present = attendance.filter((r) => r._id === 'present').reduce((s, r) => s + r.count, 0);
   const attendanceRate = totalMarks > 0 ? present / totalMarks : null;
-  const qualityScore = quality[0]?.avg ?? null;
+  const qualityScore = qualityShare(studentAverages.flatMap((row) => row.avg === null ? [] : [row.avg]));
   const lessons = curriculum.flatMap((c) => c.lessons);
   const curriculumProgress = lessons.length
     ? lessons.filter((l) => l.status === 'completed').length / lessons.length
     : null;
-  const vskAverage = vsk[0]?.avg ?? null;
 
   const parts = [attendanceRate, qualityScore, curriculumProgress].filter((v): v is number => v !== null);
   const score = parts.length ? Math.round((parts.reduce((s, v) => s + v, 0) / parts.length) * 100) : 0;
@@ -275,19 +213,19 @@ export async function getSchoolOverview(schoolId: string): Promise<SchoolOvervie
   const issues: Issue[] = [];
   const warnings: Issue[] = [];
   if (attendanceRate !== null && attendanceRate < 0.85) {
-    issues.push({ type: 'attendance', description: `Посещаемость ${Math.round(attendanceRate * 100)}% — ниже нормы 85%`, severity: attendanceRate < 0.75 ? 'high' : 'medium' });
+    issues.push({ type: 'attendance', value: Math.round(attendanceRate * 100), severity: attendanceRate < 0.75 ? 'high' : 'medium' });
   }
   if (qualityScore !== null && qualityScore < 0.6) {
-    warnings.push({ type: 'grades', description: `Качество знаний ${Math.round(qualityScore * 100)}% — ниже целевых 60%`, severity: 'medium' });
+    warnings.push({ type: 'grades', value: Math.round(qualityScore * 100), severity: 'medium' });
   }
   if (curriculumProgress !== null && curriculumProgress < 0.7) {
-    warnings.push({ type: 'curriculum', description: `По КТП пройдено ${Math.round(curriculumProgress * 100)}% уроков`, severity: 'low' });
+    warnings.push({ type: 'curriculum', value: Math.round(curriculumProgress * 100), severity: 'low' });
   }
 
   return {
-    hasData: totalMarks > 0 || lessons.length > 0 || students > 0 || vsk.length > 0 || qualityScore !== null,
+    hasData: totalMarks > 0 || lessons.length > 0 || students > 0 || qualityScore !== null,
     students, teachers, classes: classes.length,
-    attendanceRate, qualityScore, curriculumProgress, vskAverage,
+    attendanceRate, qualityScore, curriculumProgress,
     score, issues, warnings,
   };
 }

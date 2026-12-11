@@ -12,21 +12,13 @@ export default function CharacteristicsPage() {
   const { locale } = useUiLocale();
   const isKk = locale === "kk";
 
-  const [studentName, setStudentName] = useState("Иванов Арман Даниярович");
-  const [grade, setGrade] = useState("8 «Б» класс");
+  const [studentName, setStudentName] = useState("");
+  const [grade, setGrade] = useState("");
   const [purpose, setPurpose] = useState("Для психолого-медико-педагогической комиссии (ПМПК)");
-  const [academic, setAcademic] = useState(
-    "Трудности в освоении точных наук (математика, физика). Низкая мотивация к обучению, темп работы замедленный.",
-  );
-  const [behavior, setBehavior] = useState(
-    "Дисциплинированный, неконфликтный. На уроках пассивен, часто отвлекается.",
-  );
-  const [social, setSocial] = useState(
-    "В коллективе занимает нейтральную позицию, общается с узким кругом одноклассников.",
-  );
-  const [additional] = useState(
-    "Семья полная, родители заинтересованы в успеваемости, посещают родительские собрания.",
-  );
+  const [academic, setAcademic] = useState("");
+  const [behavior, setBehavior] = useState("");
+  const [social, setSocial] = useState("");
+  const additional = "";
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -74,10 +66,10 @@ export default function CharacteristicsPage() {
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">
       <header>
-        <p className="editorial-kicker text-violet-400">
+        <p className="editorial-kicker">
           {isKk ? "Сынып жетекшісінің құжаттамасы" : "Документация классного руководителя"}
         </p>
-        <h1 className="editorial-display mt-1 text-3xl font-bold">
+        <h1 className="editorial-display mt-1 text-3xl">
           {isKk ? "Мінездемелер генераторы" : "Генератор характеристик"}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -117,6 +109,8 @@ export default function CharacteristicsPage() {
                   type="text"
                   value={studentName}
                   onChange={(e) => setStudentName(e.target.value)}
+                  placeholder={isKk ? "Тегі, аты" : "Фамилия Имя"}
+                  autoComplete="off"
                   className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-violet-500"
                 />
               </div>
@@ -128,6 +122,7 @@ export default function CharacteristicsPage() {
                   type="text"
                   value={grade}
                   onChange={(e) => setGrade(e.target.value)}
+                  placeholder={isKk ? "Мысалы: 8 «Б»" : "Например: 8 «Б»"}
                   className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-violet-500"
                 />
               </div>
@@ -173,6 +168,7 @@ export default function CharacteristicsPage() {
               <textarea
                 value={academic}
                 onChange={(e) => setAcademic(e.target.value)}
+                placeholder={isKk ? "Мысалы: нақты ғылымдарды меңгеруде қиналады, жұмыс қарқыны баяу" : "Например: трудности с точными науками, темп работы замедленный"}
                 rows={2}
                 className="mt-1 w-full rounded-lg border bg-background p-2.5 text-xs outline-none focus:border-violet-500"
               />
@@ -185,6 +181,7 @@ export default function CharacteristicsPage() {
               <textarea
                 value={behavior}
                 onChange={(e) => setBehavior(e.target.value)}
+                placeholder={isKk ? "Мысалы: тәртіпті, сабақта енжар" : "Например: дисциплинирован, на уроках пассивен"}
                 rows={2}
                 className="mt-1 w-full rounded-lg border bg-background p-2.5 text-xs outline-none focus:border-violet-500"
               />
@@ -197,6 +194,7 @@ export default function CharacteristicsPage() {
               <textarea
                 value={social}
                 onChange={(e) => setSocial(e.target.value)}
+                placeholder={isKk ? "Мысалы: сыныпта бейтарап, отбасы толық" : "Например: в классе держится нейтрально, семья полная"}
                 rows={2}
                 className="mt-1 w-full rounded-lg border bg-background p-2.5 text-xs outline-none focus:border-violet-500"
               />

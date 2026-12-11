@@ -71,13 +71,15 @@ export const COL = {
   plans: "lesson_plans", planLikes: "lesson_plan_likes", planMaterials: "lesson_plan_materials", textbooks: "textbooks",
   textbookChunks: "textbook_chunks", quizRooms: "quiz_rooms", quizEvents: "quiz_events",
   rateLimits: "rate_limits", passwordResets: "password_resets", aiEvents: "ai_events",
-  billingCodes: "billing_codes", planEvents: "plan_events", planVersions: "lesson_plan_versions",
+  planEvents: "plan_events", planVersions: "lesson_plan_versions",
   planReports: "plan_reports",
   assignments: "assignments", assignmentAttempts: "assignment_attempts",
   // Учебная нагрузка учителя: «5-А», «7-Б», кружок, секция.
   classes: "teacher_classes",
   // Сохранённые комплекты материалов к уроку.
   kits: "lesson_kits",
+  // Закладки «Избранное»: личные, в отличие от публичных лайков.
+  planBookmarks: "lesson_plan_bookmarks",
   // Пользовательские шаблоны КСП.
   templates: "ksp_templates",
   // Комментарии к планам.
@@ -95,6 +97,8 @@ export const COL = {
   schools: "schools",
   schoolMembers: "school_members",
   schoolClassAssignments: "school_class_assignments",
+  /** Заявки на вступление в школу по коду (ждут подтверждения директора). */
+  schoolJoinRequests: "school_join_requests",
   schoolAuditEvents: "school_audit_events",
   // Корзина удалённых планов (мягкое удаление + восстановление).
   planTrash: "plan_trash",
@@ -141,6 +145,10 @@ export const COL = {
   performanceApiKeys: "performance_api_keys",
   // Пороги анализа учителя (пробел/внимание/чувствительность снижения), _id = owner_id.
   performanceSettings: "performance_settings",
+  // Журнал загрузок оценок (файл/API): строки, ошибки, согласие учителя; записи несут import_id.
+  performanceImports: "performance_imports",
+  // Кэш ответов ИИ аналитики (только факты с метками S1…, без ФИО), TTL по expires_at.
+  performanceAiCache: "performance_ai_cache",
   // Журнал инцидентов и временных блокировок AI-цензуры и анти-обхода (3.1).
   aiSafetyIncidents: "ai_safety_incidents",
   aiSafetyBlocks: "ai_safety_blocks",
@@ -199,14 +207,6 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
       { user_id: 1, schema_version: 1, createdAt: -1 },
       { name: "ai_events_history_user_schema_created", partialFilterExpression: { schema_version: { $exists: true } } },
     ),
-    // Квота тарифа: один слот {user_id, task, month, seq} — уникальность только для документов с seq.
-    db.collection(COL.aiEvents).createIndex(
-      { user_id: 1, task: 1, month: 1, seq: 1 },
-      { unique: true, name: "ai_events_quota_slot_unique", partialFilterExpression: { seq: { $type: "number" } } },
-    ),
-    // Биллинг: уникальный хеш кода активации + аудит изменений плана.
-    db.collection(COL.billingCodes).createIndex({ codeHash: 1 }, { unique: true, name: "billing_codes_codehash_unique" }),
-    db.collection(COL.billingCodes).createIndex({ status: 1 }, { name: "billing_codes_status" }),
     db.collection(COL.planEvents).createIndex({ user_id: 1, created_at: -1 }, { name: "plan_events_user_created" }),
     // Админка: новые пользователи и КСП по датам, аудит по пользователю.
     db.collection(COL.users).createIndex({ created_at: -1 }, { name: "users_created" }),
@@ -223,6 +223,9 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
       { expireAfterSeconds: 7 * 24 * 3600, partialFilterExpression: { expires_at: { $type: "date" } }, name: "performance_links_expires_ttl" },
     ),
     db.collection(COL.performanceApiKeys).createIndex({ key_hash: 1 }, { unique: true, name: "performance_api_keys_hash_unique" }),
+    db.collection(COL.performanceResults).createIndex({ owner_id: 1, import_id: 1 }, { name: "performance_owner_import", partialFilterExpression: { import_id: { $type: "string" } } }),
+    db.collection(COL.performanceImports).createIndex({ owner_id: 1, created_at: -1 }, { name: "performance_imports_owner_created" }),
+    db.collection(COL.performanceAiCache).createIndex({ expires_at: 1 }, { expireAfterSeconds: 0, name: "performance_ai_cache_ttl" }),
     // Модерация библиотеки: жалобы на планы и скрытие.
     db.collection(COL.planReports).createIndex({ plan_id: 1, created_at: -1 }, { name: "plan_reports_plan_created" }),
     db.collection(COL.planReports).createIndex({ status: 1, created_at: -1 }, { name: "plan_reports_status_created" }),
@@ -260,6 +263,7 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
     db.collection(COL.notifications).createIndex({ user_id: 1, read_at: 1 }, { name: "notifications_user_read_at" }),
     db.collection(COL.notifications).createIndex({ created_at: 1 }, { expireAfterSeconds: 180 * 24 * 3600, name: "notifications_ttl" }),
     db.collection(COL.schoolMembers).createIndex({ school_id: 1, user_id: 1 }, { unique: true, name: "school_members_unique" }),
+    db.collection(COL.schoolJoinRequests).createIndex({ school_id: 1, user_id: 1 }, { unique: true, name: "school_join_requests_unique" }),
     db.collection(COL.schoolMembers).createIndex({ school_id: 1, role: 1 }, { name: "school_members_role" }),
     // Классы учителя: уникальность названия в пределах владельца,
     // чтобы «5-А» нельзя было завести дважды.
@@ -274,6 +278,10 @@ async function ensureIndexes(db: Db): Promise<PromiseSettledResult<unknown>[]> {
     db.collection(COL.templates).createIndex({ owner_id: 1, updated_at: -1 }, { name: "templates_owner_updated" }),
     // listPlanMaterials: { plan_id, owner_id } + сортировка по updated_at.
     db.collection(COL.planMaterials).createIndex({ plan_id: 1, owner_id: 1, updated_at: -1 }, { name: "plan_materials_owner_updated" }),
+    // «Мои материалы»: все материалы владельца, свежие сверху.
+    db.collection(COL.planMaterials).createIndex({ owner_id: 1, updated_at: -1 }, { name: "plan_materials_owner_recent" }),
+    db.collection(COL.planBookmarks).createIndex({ user_id: 1, plan_id: 1 }, { unique: true, name: "plan_bookmarks_unique" }),
+    db.collection(COL.planBookmarks).createIndex({ user_id: 1, created_at: -1 }, { name: "plan_bookmarks_user_created" }),
     // Комментарии и отзывы к планам.
     db.collection(COL.comments).createIndex({ plan_id: 1, created_at: 1 }, { name: "comments_plan_created" }),
     db.collection(COL.planReviews).createIndex({ plan_id: 1, created_at: -1 }, { name: "plan_reviews_plan_created" }),

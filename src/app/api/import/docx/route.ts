@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     file.type === "application/octet-stream";
   if (!isDocx) {
     return NextResponse.json(
-      { error: "Поддерживаются только файлы .docx" },
+      { error: "Поддерживаются только файлы .docx. Файл .doc или .pdf откройте в Word и сохраните как «Документ Word (.docx)»." },
       { status: 400 },
     );
   }

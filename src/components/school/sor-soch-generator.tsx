@@ -86,7 +86,7 @@ const COPY = {
 
 export function SorSochGenerator({ locale = "ru" }: { locale?: "ru" | "kk" }) {
   const L = COPY[locale];
-  const [subject, setSubject] = useState("Алгебра");
+  const [subject, setSubject] = useState("");
   const [grade, setGrade] = useState(8);
   const [quarter, setQuarter] = useState(1);
   const [workType, setWorkType] = useState(locale === "kk" ? "БЖБ №1" : "СОР №1");
@@ -94,10 +94,8 @@ export function SorSochGenerator({ locale = "ru" }: { locale?: "ru" | "kk" }) {
   const [maxPoints, setMaxPoints] = useState(15);
   const [durationMinutes, setDurationMinutes] = useState(25);
   const [taskCount, setTaskCount] = useState(4);
-  const [sectionOrTopic, setSectionOrTopic] = useState("Квадратные корни и действительные числа");
-  const [objectivesText, setObjectivesText] = useState(
-    "8.1.1.1 знать понятия иррационального и действительного чисел\n8.1.2.1 применять свойства арифметического квадратного корня",
-  );
+  const [sectionOrTopic, setSectionOrTopic] = useState("");
+  const [objectivesText, setObjectivesText] = useState("");
 
   const [gosoOptions, setGosoOptions] = useState<ObjectiveItem[]>([]);
   const [loadingGoso, setLoadingGoso] = useState(false);
@@ -326,6 +324,7 @@ export function SorSochGenerator({ locale = "ru" }: { locale?: "ru" | "kk" }) {
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
+                placeholder={locale === "kk" ? "Мысалы: Алгебра" : "Например: Алгебра"}
                 className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm"
               />
             </div>
@@ -431,6 +430,7 @@ export function SorSochGenerator({ locale = "ru" }: { locale?: "ru" | "kk" }) {
               type="text"
               value={sectionOrTopic}
               onChange={(e) => setSectionOrTopic(e.target.value)}
+              placeholder={locale === "kk" ? "Мысалы: Квадрат түбірлер және нақты сандар" : "Например: Квадратные корни и действительные числа"}
               className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm"
             />
           </div>
@@ -456,6 +456,7 @@ export function SorSochGenerator({ locale = "ru" }: { locale?: "ru" | "kk" }) {
               rows={3}
               value={objectivesText}
               onChange={(e) => setObjectivesText(e.target.value)}
+              placeholder={locale === "kk" ? "Әр жолға бір мақсат, мысалы: 8.1.2.1 арифметикалық квадрат түбірдің қасиеттерін қолдану" : "По одной цели в строке, например: 8.1.2.1 применять свойства арифметического квадратного корня"}
               className="mt-1.5 w-full rounded-lg border bg-background p-2.5 text-xs"
             />
 

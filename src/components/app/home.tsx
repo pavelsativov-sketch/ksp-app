@@ -10,6 +10,7 @@ import type { LucideIcon } from "lucide-react";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
 import { setActiveAgentTask } from "@/components/agents/agent-dock";
 import { ThreeStage } from "@/components/three/three-stage";
+import { RobotStill } from "@/components/three/robot-still";
 import { appCopy, type AppCopy } from "./copy";
 import { DEFAULT_KIT, LessonKitPicker, readLastKit, rememberKit } from "./lesson-kit-picker";
 import type { KitAnswers } from "@/lib/materials/kit";
@@ -27,7 +28,7 @@ export interface HomePlan {
 export interface HomeProps {
   /** Открыть окно нового урока сразу: на него ведут меню и ссылки «Создать». */
   startLesson?: boolean;
-  subjects: Array<{ name: string; min: number; max: number }>;
+  subjects: Array<{ name: string; label?: string; min: number; max: number }>;
   recent: HomePlan[];
   favorites: HomePlan[];
   bilimConnected: boolean;
@@ -149,7 +150,7 @@ function LessonDialog({ open, onClose, subjects, c, locale, material }: { open: 
       {open && (
         <form onSubmit={submit} className={s.dialogBody}>
           <button type="button" className={s.dialogClose} onClick={onClose} aria-label={c.close}><X aria-hidden="true" /></button>
-          <div className={s.dialogRobot}><ThreeStage scene="robot" className={s.fill} /></div>
+          <div className={s.dialogRobot}><RobotStill className={s.fill} /></div>
           <h2 id="lesson-title" className={s.dialogTitle}>{c.newLesson}</h2>
           {busy ? (
             <ol className={s.steps} aria-live="polite">
@@ -174,7 +175,7 @@ function LessonDialog({ open, onClose, subjects, c, locale, material }: { open: 
                 <label className={`${s.field} ${s.fieldWide}`}>
                   <span>{c.subjectLabel}</span>
                   <select value={chosen} onChange={(e) => setSubject(e.target.value)}>
-                    {available.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+                    {available.map((x) => <option key={x.name} value={x.name}>{x.label ?? x.name}</option>)}
                   </select>
                 </label>
                 <label className={s.field}>
@@ -193,7 +194,7 @@ function LessonDialog({ open, onClose, subjects, c, locale, material }: { open: 
               </div>
               {error && <p role="alert" className={s.error}>{error}</p>}
               <div className={s.dialogActions}>
-                <Link href="/plans/new" className={s.quiet}>{c.manual}</Link>
+                <Link href="/plans/new?mode=manual" className={s.quiet}>{c.manual}</Link>
                 <button type="submit" className={s.primary}><Sparkles aria-hidden="true" /> {c.create}</button>
               </div>
             </>
@@ -269,7 +270,7 @@ function AgentPanel({ c, bilimConnected, agentOnline }: { c: AppCopy; bilimConne
   return (
     <aside className={s.agent} aria-labelledby="agent-title">
       <div className={s.agentHead}>
-        <div className={s.agentRobot}><ThreeStage scene="robot" className={s.fill} /></div>
+        <div className={s.agentRobot}><RobotStill className={s.fill} /></div>
         <div>
           <h2 id="agent-title" className={s.agentTitle}>{c.agentTitle[0]}<br />{c.agentTitle[1]}</h2>
           <span className={agentOnline ? s.online : s.offline}><i />{agentOnline ? c.online : c.offline}</span>

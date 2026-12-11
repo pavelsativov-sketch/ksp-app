@@ -8,10 +8,12 @@ import {
   CheckSquare,
   CircleHelp,
   FileBarChart2,
+  FileText,
   Home,
   LayoutGrid,
-  MonitorSmartphone,
+  School,
   Settings,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
   Users,
@@ -20,7 +22,6 @@ import type { LucideIcon } from "lucide-react";
 import type { Locale } from "@/lib/i18n/dictionaries";
 import type { SchoolRole } from "@/lib/school/role-matrix";
 import type { PlatformRole } from "@/lib/admin/roles";
-import { MORE_SECTIONS } from "@/components/school/school-rail";
 import { appCopy } from "./copy";
 
 export interface SidebarSubItem {
@@ -201,18 +202,31 @@ export function buildSidebarModel(ctx: SidebarContext): SidebarModel {
   }
 
   // ── 2. Рабочий кабинет педагога / руководства / платформы ──
-  const osSubItems: SidebarSubItem[] = [
-    {
-      href: "/school/dashboard",
-      label: c.sidebar.osOverview,
-      active: (p) => p === "/school/dashboard",
-    },
-    ...MORE_SECTIONS.filter((sec) => sec.href !== "/school/safety").map((sec) => ({
-      href: sec.href,
-      label: sec.label,
-      active: (p: string) => p.startsWith(sec.href),
-    })),
+  const sub = (href: string, label: string): SidebarSubItem => ({ href, label, active: (p) => p.startsWith(href) });
+
+  // Генераторы школьных документов. «Справки ВШК» пишет руководство — учителю пункт не нужен.
+  const generators: SidebarSubItem[] = [
+    sub("/school/sor-soch", c.sidebar.sorSoch),
+    sub("/school/iom", c.sidebar.iom),
+    sub("/school/characteristics", c.sidebar.characteristics),
+    sub("/school/homeroom", c.sidebar.homeroom),
+    sub("/school/ent-modo", c.sidebar.entModo),
+    ...(meta.isLeadership ? [sub("/school/vsk", c.sidebar.vsk)] : []),
   ];
+
+  // Рабочие разделы школы учителя. Без школы они пусты, поэтому ссылка одна —
+  // обзор с личной сводкой и предложением подключить школу.
+  const inSchool = Boolean(ctx.schoolRole);
+  const teacherSchool: SidebarSubItem[] = inSchool
+    ? [
+        { href: "/school/dashboard", label: c.sidebar.schoolOverview, active: (p) => p === "/school/dashboard" },
+        sub("/school/attendance", c.sidebar.attendance),
+        sub("/school/quality", c.sidebar.quality),
+        sub("/school/curriculum", c.sidebar.curriculum),
+        sub("/school/connectors", c.sidebar.connectors),
+        ...(ctx.schoolRole === "admin" ? [sub("/school/settings", c.sidebar.schoolSettings)] : []),
+      ]
+    : [];
 
   const groups: SidebarGroup[] = [
     {
@@ -229,7 +243,7 @@ export function buildSidebarModel(ctx: SidebarContext): SidebarModel {
         {
           id: "plans",
           href: "/plans",
-          label: c.nav.plans,
+          label: c.sidebar.lessons,
           icon: CalendarDays,
           active: (p) =>
             p === "/plans" ||
@@ -243,21 +257,9 @@ export function buildSidebarModel(ctx: SidebarContext): SidebarModel {
               label: c.subNav.kspList,
               active: (p) => p === "/plans" || (p.startsWith("/plans/") && p !== "/plans/new"),
             },
-            {
-              href: "/longterm",
-              label: c.subNav.longterm,
-              active: (p) => p.startsWith("/longterm"),
-            },
-            {
-              href: "/import",
-              label: c.subNav.importDocx,
-              active: (p) => p.startsWith("/import"),
-            },
-            {
-              href: "/ai/history",
-              label: c.subNav.aiHistory,
-              active: (p) => p.startsWith("/ai"),
-            },
+            sub("/longterm", c.subNav.longterm),
+            sub("/import", c.subNav.importDocx),
+            { href: "/ai/history", label: c.subNav.aiHistory, active: (p) => p.startsWith("/ai") },
           ],
         },
         {
@@ -272,31 +274,11 @@ export function buildSidebarModel(ctx: SidebarContext): SidebarModel {
             p.startsWith("/templates") ||
             p.startsWith("/favorites"),
           children: [
-            {
-              href: "/library",
-              label: c.subNav.publicLibrary,
-              active: (p) => p.startsWith("/library"),
-            },
-            {
-              href: "/textbooks",
-              label: c.subNav.textbooks,
-              active: (p) => p.startsWith("/textbooks"),
-            },
-            {
-              href: "/kits",
-              label: c.subNav.kits,
-              active: (p) => p.startsWith("/kits"),
-            },
-            {
-              href: "/templates",
-              label: c.subNav.templates,
-              active: (p) => p.startsWith("/templates"),
-            },
-            {
-              href: "/favorites",
-              label: c.nav.favorites,
-              active: (p) => p.startsWith("/favorites"),
-            },
+            sub("/library", c.subNav.publicLibrary),
+            sub("/textbooks", c.subNav.textbooks),
+            sub("/kits", c.subNav.kits),
+            sub("/templates", c.subNav.templates),
+            sub("/favorites", c.nav.favorites),
           ],
         },
       ],
@@ -306,30 +288,19 @@ export function buildSidebarModel(ctx: SidebarContext): SidebarModel {
       label: c.sidebar.groups.performance,
       items: [
         {
+          id: "gradebook",
+          href: "/gradebook",
+          label: c.sidebar.journal,
+          icon: BookMarked,
+          active: (p) => p.startsWith("/gradebook") || p.startsWith("/assignments"),
+        },
+        {
           id: "smart-analytics",
           href: "/analytics",
           label: c.sidebar.smartAnalytics,
           icon: BarChart3,
           active: (p) => p === "/analytics" || (p.startsWith("/analytics/") && !p.startsWith("/analytics/school")),
         },
-        {
-          id: "gradebook",
-          href: "/gradebook",
-          label: c.subNav.gradebook,
-          icon: BookMarked,
-          active: (p) => p.startsWith("/gradebook") || p.startsWith("/assignments"),
-        },
-        ...(meta.isLeadership
-          ? [
-              {
-                id: "school-summary",
-                href: "/analytics/school",
-                label: c.sidebar.schoolSummary,
-                icon: LayoutGrid,
-                active: (p: string) => p.startsWith("/analytics/school"),
-              },
-            ]
-          : []),
       ],
     },
     {
@@ -337,38 +308,64 @@ export function buildSidebarModel(ctx: SidebarContext): SidebarModel {
       label: c.sidebar.groups.automation,
       items: [
         {
+          id: "generators",
+          href: "/school/sor-soch",
+          label: c.sidebar.generators,
+          icon: FileText,
+          active: (p) => generators.some((g) => g.active(p)),
+          children: generators,
+        },
+        {
           id: "ai-agent",
           href: "/school",
           label: c.nav.agent,
           icon: Bot,
           active: (p) => p === "/school" || p.startsWith("/school/agents") || p.startsWith("/school/workspace"),
+          children: [
+            { href: "/school", label: c.sidebar.agentWorkspace, active: (p) => p === "/school" || p.startsWith("/school/workspace") },
+            sub("/school/agents", c.sidebar.agentHistory),
+          ],
         },
-        {
-          id: "school-os",
-          href: "/school/dashboard",
-          label: c.nav.os,
-          icon: MonitorSmartphone,
-          active: (p) =>
-            p === "/school/dashboard" ||
-            MORE_SECTIONS.some((sec) => sec.href !== "/school/safety" && p.startsWith(sec.href)),
-          children: osSubItems,
-        },
+        ...(meta.isLeadership
+          ? []
+          : [
+              {
+                id: "school",
+                href: "/school/dashboard",
+                label: c.nav.os,
+                icon: School,
+                active: (p: string) =>
+                  p === "/school/dashboard" || p.startsWith("/school/create") || teacherSchool.some((item) => item.active(p)),
+                children: teacherSchool.length ? teacherSchool : undefined,
+              },
+            ]),
       ],
     },
   ];
 
   // Секция руководства школы (Руководитель / Замы)
   if (meta.isLeadership) {
+    const overviewChildren: SidebarSubItem[] = [
+      { href: "/school/dashboard", label: c.sidebar.schoolOverview, active: (p) => p === "/school/dashboard" },
+      sub("/school/attendance", c.sidebar.attendance),
+      sub("/school/quality", c.sidebar.quality),
+      sub("/school/curriculum", c.sidebar.curriculum),
+    ];
+    const settingsChildren: SidebarSubItem[] = [
+      sub("/school/settings", c.sidebar.schoolSettings),
+      sub("/school/connectors", c.sidebar.connectors),
+    ];
     groups.push({
       id: "school-management",
       label: c.sidebar.groups.schoolManagement,
       items: [
         {
-          id: "school-members",
-          href: "/school/teachers",
-          label: c.sidebar.membersRoles,
-          icon: Users,
-          active: (p) => p.startsWith("/school/teachers") || p.startsWith("/school/classes") || p.startsWith("/school/students"),
+          id: "school-overview",
+          href: "/school/dashboard",
+          label: c.sidebar.schoolOverview,
+          icon: LayoutGrid,
+          active: (p) => p.startsWith("/school/create") || overviewChildren.some((item) => item.active(p)),
+          children: overviewChildren,
         },
         {
           id: "school-approvals",
@@ -382,7 +379,22 @@ export function buildSidebarModel(ctx: SidebarContext): SidebarModel {
           href: "/school/reports",
           label: c.sidebar.schoolReports,
           icon: FileBarChart2,
-          active: (p) => p.startsWith("/school/reports"),
+          active: (p) => p.startsWith("/school/reports") || p.startsWith("/analytics/school"),
+        },
+        {
+          id: "school-members",
+          href: "/school/teachers",
+          label: c.sidebar.membersRoles,
+          icon: Users,
+          active: (p) => p.startsWith("/school/teachers") || p.startsWith("/school/classes") || p.startsWith("/school/students"),
+        },
+        {
+          id: "school-settings",
+          href: "/school/settings",
+          label: c.sidebar.schoolSettings,
+          icon: Settings2,
+          active: (p) => settingsChildren.some((item) => item.active(p)),
+          children: settingsChildren,
         },
         {
           id: "school-safety",

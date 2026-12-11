@@ -10,7 +10,6 @@ import {
   AlignmentType,
   WidthType,
   BorderStyle,
-  Footer,
 } from "docx";
 import type { LessonPlanRow, LessonStage } from "@/lib/types/ksp";
 import { activityLine, kitSummaryRows } from "@/lib/materials/kit";
@@ -354,30 +353,8 @@ function renderTask(task: InteractiveTask, n: number): Paragraph[] {
   return body;
 }
 
-/** Колонтитул с пометкой бесплатного тарифа; null — не нужен (решает вызывающий). */
-export function buildFreeWatermarkFooter(): Footer {
-  return new Footer({
-    children: [
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        children: [
-          new TextRun({
-            text: "Создано в Mekty — бесплатный тариф · уберите пометку с Pro: mekty.kz",
-            size: 16,
-            color: "999999",
-          }),
-        ],
-      }),
-    ],
-  });
-}
-
-export async function buildKspDocx(
-  plan: LessonPlanRow,
-  options: { watermark?: boolean } = {},
-): Promise<Buffer> {
+export async function buildKspDocx(plan: LessonPlanRow): Promise<Buffer> {
   const c = plan.content;
-  const watermark = options.watermark ? buildFreeWatermarkFooter() : null;
 
   // === Шапка КСП (table label/value) ===
   const header = new Table({
@@ -432,7 +409,6 @@ export async function buildKspDocx(
     sections: [
       {
         properties: {},
-        ...(watermark ? { footers: { default: watermark } } : {}),
         children: [
           new Paragraph({
             text: "Краткосрочный (поурочный) план",
@@ -540,12 +516,8 @@ export async function buildKspDocx(
 }
 
 /** Отдельный Word-сценарий с полной речью педагога для проведения урока. */
-export async function buildTeacherScriptDocx(
-  plan: LessonPlanRow,
-  options: { watermark?: boolean } = {},
-): Promise<Buffer> {
+export async function buildTeacherScriptDocx(plan: LessonPlanRow): Promise<Buffer> {
   const c = plan.content;
-  const watermark = options.watermark ? buildFreeWatermarkFooter() : null;
   const stages: Array<{ title: string; stage: LessonStage }> = [
     { title: "Начало урока", stage: c.stages.beginning },
     { title: "Середина урока", stage: c.stages.middle },
@@ -579,7 +551,6 @@ export async function buildTeacherScriptDocx(
     description: "Подробный сценарий речи педагога",
     sections: [{
       properties: {},
-      ...(watermark ? { footers: { default: watermark } } : {}),
       children,
     }],
   });

@@ -6,6 +6,7 @@ import { reserveQuotaOrResponse } from "@/lib/billing/quota";
 import { listRecords } from "@/lib/performance/repo";
 import { syncPracticeResults } from "@/lib/performance/from-assignments";
 import { cacheGet, cacheSet, prepareRecommendations, runRecommendations, type RecommendationsResult } from "@/lib/performance/recommend";
+import { getThresholds } from "@/lib/performance/settings";
 import { guardAiRequest, guardErrorResponse } from "@/lib/ai/guard";
 
 export const runtime = "nodejs";
@@ -36,24 +37,28 @@ export async function POST(request: Request) {
   });
   if (!guard.allowed) return guardErrorResponse(guard);
 
-  let records;
+  let records, thresholds;
   try {
     await syncPracticeResults(auth.user.id);
-    records = await listRecords(auth.user.id, { className, subject });
+    [records, thresholds] = await Promise.all([listRecords(auth.user.id, { className, subject }), getThresholds(auth.user.id)]);
   } catch {
     return NextResponse.json({ error: locale === "kk" ? "Үлгерім деректері уақытша қолжетімсіз." : "Данные успеваемости временно недоступны." }, { status: 503 });
   }
-  const input = { ownerId: auth.user.id, className, subject, studentKey, lang: locale };
+  const input = { ownerId: auth.user.id, className, subject, studentKey, lang: locale, thresholds };
   const prepared = prepareRecommendations(records, input);
   if (!prepared) return NextResponse.json({ error: locale === "kk" ? "Оқушы деректерде табылмады." : "Ученик не найден в данных." }, { status: 404 });
 
-  const cached = cacheGet<RecommendationsResult>(prepared.cacheKey);
-  if (cached) return NextResponse.json({ ...cached, cached: true });
+  // В кэше нет ФИО (факты без имени); имя ученика подставляется при чтении.
+  const cached = await cacheGet<Omit<RecommendationsResult, "studentName">>(prepared.cacheKey);
+  if (cached) return NextResponse.json({ ...cached, studentName: prepared.profile.studentName, cached: true });
 
   const quota = await reserveQuotaOrResponse(auth.user, "assist");
   if (!quota.ok) return quota.response;
   const result = await runRecommendations(prepared, locale);
   await quota.reservation.finalize(result.source === "ai").catch(() => {});
-  if (result.source === "ai") cacheSet(prepared.cacheKey, result);
+  if (result.source === "ai") {
+    const { studentName: _name, ...anonymous } = result; // eslint-disable-line @typescript-eslint/no-unused-vars
+    await cacheSet(prepared.cacheKey, anonymous);
+  }
   return NextResponse.json({ ...result, cached: false });
 }

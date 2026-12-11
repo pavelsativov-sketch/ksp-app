@@ -122,14 +122,51 @@ function norm(s: string): string {
   return s.trim().toLocaleLowerCase("ru-RU").replace(/\s+/g, " ");
 }
 
-export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskResult {
+/** Тексты проверки: ученик видит их на языке интерфейса. */
+const FEEDBACK = {
+  ru: {
+    badFormat: "Неверный формат ответа",
+    correct: "Верно!",
+    trueLabel: "Верно",
+    falseLabel: "Неверно",
+    wrongAnswer: (answer: string) => `Неверно. Правильный ответ: «${answer}».`,
+    wrongExpected: (answer: string) => `Неверно. Ожидаемый ответ: ${answer}.`,
+    fillAll: "Заполните все пропуски",
+    blanksOk: "Все пропуски заполнены верно!",
+    blanksPartial: (ok: number, total: number, expected: string) => `Правильно: ${ok} из ${total}. Ожидалось: ${expected}.`,
+    pairsOk: "Все пары соотнесены верно!",
+    pairsPartial: (ok: number, total: number) => `Правильно соотнесено: ${ok} из ${total}.`,
+    orderOk: "Правильная последовательность!",
+    orderPartial: (ok: number, total: number) => `На своих местах: ${ok} из ${total}.`,
+    enterNumber: "Введите число",
+  },
+  kk: {
+    badFormat: "Жауап пішімі қате",
+    correct: "Дұрыс!",
+    trueLabel: "Дұрыс",
+    falseLabel: "Қате",
+    wrongAnswer: (answer: string) => `Қате. Дұрыс жауап: «${answer}».`,
+    wrongExpected: (answer: string) => `Қате. Күтілген жауап: ${answer}.`,
+    fillAll: "Барлық бос орындарды толтырыңыз",
+    blanksOk: "Барлық бос орын дұрыс толтырылды!",
+    blanksPartial: (ok: number, total: number, expected: string) => `Дұрысы: ${total} ішінен ${ok}. Күтілгені: ${expected}.`,
+    pairsOk: "Барлық жұп дұрыс сәйкестендірілді!",
+    pairsPartial: (ok: number, total: number) => `Дұрыс сәйкестендірілгені: ${total} ішінен ${ok}.`,
+    orderOk: "Реттілік дұрыс!",
+    orderPartial: (ok: number, total: number) => `Өз орнында: ${total} ішінен ${ok}.`,
+    enterNumber: "Санды енгізіңіз",
+  },
+} as const;
+
+export function evaluateTask(task: InteractiveTask, answer: TaskAnswer, locale: "ru" | "kk" = "ru"): TaskResult {
+  const f = FEEDBACK[locale];
   const maxScore = Math.max(1, task.points);
   if (task.type !== answer.type) {
     return {
       isCorrect: false,
       score: 0,
       maxScore,
-      feedback: "Неверный формат ответа",
+      feedback: f.badFormat,
     };
   }
 
@@ -142,8 +179,8 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
         score: ok ? maxScore : 0,
         maxScore,
         feedback: ok
-          ? "Верно!"
-          : `Неверно. Правильный ответ: «${task.options[task.correctIndex]}».`,
+          ? f.correct
+          : f.wrongAnswer(task.options[task.correctIndex] ?? ""),
       };
     }
     case "TRUE_FALSE": {
@@ -153,7 +190,7 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
         isCorrect: ok,
         score: ok ? maxScore : 0,
         maxScore,
-        feedback: ok ? "Верно!" : `Неверно. Правильный ответ: «${task.correct ? "Верно" : "Неверно"}».`,
+        feedback: ok ? f.correct : f.wrongAnswer(task.correct ? f.trueLabel : f.falseLabel),
       };
     }
     case "SHORT_ANSWER": {
@@ -165,8 +202,8 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
         score: ok ? maxScore : 0,
         maxScore,
         feedback: ok
-          ? "Верно!"
-          : `Неверно. Ожидаемый ответ: «${task.acceptedAnswers[0] ?? ""}».`,
+          ? f.correct
+          : f.wrongExpected(`«${task.acceptedAnswers[0] ?? ""}»`),
       };
     }
     case "FILL_BLANK": {
@@ -176,7 +213,7 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
           isCorrect: false,
           score: 0,
           maxScore,
-          feedback: "Заполните все пропуски",
+          feedback: f.fillAll,
         };
       }
       const correct = task.answers.filter((exp, i) => norm(exp) === norm(a.fillers[i] ?? "")).length;
@@ -187,8 +224,8 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
         score,
         maxScore,
         feedback: ok
-          ? "Все пропуски заполнены верно!"
-          : `Правильно: ${correct} из ${task.answers.length}. Ожидалось: ${task.answers.map((x) => `«${x}»`).join(", ")}.`,
+          ? f.blanksOk
+          : f.blanksPartial(correct, task.answers.length, task.answers.map((x) => `«${x}»`).join(", ")),
       };
     }
     case "MATCHING": {
@@ -202,8 +239,8 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
         score,
         maxScore,
         feedback: ok
-          ? "Все пары соотнесены верно!"
-          : `Правильно соотнесено: ${matched} из ${task.pairs.length}.`,
+          ? f.pairsOk
+          : f.pairsPartial(matched, task.pairs.length),
       };
     }
     case "ORDERING": {
@@ -221,8 +258,8 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
         score,
         maxScore,
         feedback: ok
-          ? "Правильная последовательность!"
-          : `На своих местах: ${correctPlaces} из ${task.correctOrder.length}.`,
+          ? f.orderOk
+          : f.orderPartial(correctPlaces, task.correctOrder.length),
       };
     }
     case "NUMERIC": {
@@ -232,7 +269,7 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
           isCorrect: false,
           score: 0,
           maxScore,
-          feedback: "Введите число",
+          feedback: f.enterNumber,
         };
       }
       const tol = Math.abs(task.tolerance ?? 0);
@@ -243,8 +280,8 @@ export function evaluateTask(task: InteractiveTask, answer: TaskAnswer): TaskRes
         score: ok ? maxScore : 0,
         maxScore,
         feedback: ok
-          ? "Верно!"
-          : `Неверно. Ожидаемый ответ: ${task.answer}${unit}${tol > 0 ? ` (±${tol})` : ""}.`,
+          ? f.correct
+          : f.wrongExpected(`${task.answer}${unit}${tol > 0 ? ` (±${tol})` : ""}`),
       };
     }
   }
@@ -271,7 +308,18 @@ export function emptyTask(type: TaskType): InteractiveTask {
   }
 }
 
-export function taskTypeLabel(t: TaskType): string {
+const TASK_TYPE_LABELS_KK: Record<TaskType, string> = {
+  MCQ: "Бір жауапты таңдау",
+  TRUE_FALSE: "Дұрыс / қате",
+  SHORT_ANSWER: "Қысқа жауап",
+  FILL_BLANK: "Бос орынды толтыр",
+  MATCHING: "Сәйкестендіру",
+  ORDERING: "Ретімен орналастыру",
+  NUMERIC: "Сандық жауап",
+};
+
+export function taskTypeLabel(t: TaskType, locale: "ru" | "kk" = "ru"): string {
+  if (locale === "kk") return TASK_TYPE_LABELS_KK[t];
   switch (t) {
     case "MCQ": return "Выбор одного ответа";
     case "TRUE_FALSE": return "Верно / неверно";

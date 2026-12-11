@@ -198,7 +198,7 @@ export function inspectEnvServices(): EnvServiceStatus[] {
       configured: hasEnv("TELEGRAM_BOT_TOKEN") && hasEnv("TELEGRAM_ADMIN_CHAT_ID"),
       hint:
         hasEnv("TELEGRAM_BOT_TOKEN") && hasEnv("TELEGRAM_ADMIN_CHAT_ID")
-          ? "Мгновенные уведомления о заявках Pro/Школа и сбросах пароля активны"
+          ? "Мгновенные уведомления о заявках школ и сбросах пароля активны"
           : "Добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_ADMIN_CHAT_ID для мгновенных алертов в Telegram",
     },
     {
@@ -230,25 +230,6 @@ function formatAuditPayload(action: string, raw: unknown): string {
   }
   if (action === "emergency_switch") {
     return `Причина: ${String(p.reason ?? "—")}`;
-  }
-  if (action === "grant_pro" || action === "set_subscription") {
-    const parts: string[] = [];
-    if (p.email) parts.push(String(p.email));
-    if (p.type) parts.push(`тариф ${String(p.type)}`);
-    if (p.action) parts.push(`действие: ${String(p.action)}`);
-    if (p.months) parts.push(`${String(p.months)} мес.`);
-    if (p.expiresAt) parts.push(`до ${String(p.expiresAt).slice(0, 10)}`);
-    return parts.join(" · ") || JSON.stringify(p);
-  }
-  if (action === "grant_tokens") {
-    const amt = Number(p.amount ?? 0);
-    return `${amt > 0 ? `+${amt}` : amt} КСП (${p.scope === "permanent" ? "ежемесячно" : "на месяц"})`;
-  }
-  if (action === "create_code" || action === "create_codes_bulk") {
-    return `Выпуск кодов: ${String(p.type ?? "pro")}${p.count ? ` × ${String(p.count)} шт.` : ""}`;
-  }
-  if (action === "revoke_code") {
-    return `Отзыв кода ID ${String(p.codeId ?? p.id ?? "—")}`;
   }
   return JSON.stringify(p).slice(0, 160);
 }

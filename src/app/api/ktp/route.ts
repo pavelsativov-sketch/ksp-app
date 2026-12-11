@@ -4,8 +4,6 @@ import { getPlanById, getSubjectById } from "@/lib/plans-repo";
 import { buildKtp, ktpRequestSchema } from "@/lib/ktp";
 import { objectivesForTopic } from "@/lib/goso/match";
 import { buildKtpDocx } from "@/lib/export/ktp-docx";
-import { resolveWatermark } from "@/lib/billing/watermark";
-import { getPlanForUser } from "@/lib/billing/quota";
 
 export const runtime = "nodejs";
 const MAX_BODY_BYTES = 64 * 1024;
@@ -18,16 +16,6 @@ export async function POST(request: Request) {
     if (auth.response) {
       auth.response.headers.set("Cache-Control", "no-store");
       return auth.response;
-    }
-
-    // КТП — фича тарифа Pro (см. PLANS.free.limits.ktp).
-    try {
-      const usage = await getPlanForUser(auth.user.id);
-      if (usage.limits.ktp !== true) {
-        return errorResponse("Календарно-тематический план временно недоступен.", 403);
-      }
-    } catch {
-      return errorResponse("Проверка доступа временно недоступна.", 503);
     }
 
     // Bound the actual stream, not just the untrusted Content-Length header.
@@ -70,13 +58,12 @@ export async function POST(request: Request) {
     const subjectName = subject ? (plan.language === "kz" ? subject.name_kz || subject.name_ru : subject.name_ru) : "";
     // ГОСО хранит предметы по-русски, поэтому подбор целей идёт по русскому названию и у казахских планов.
     const ktp = buildKtp(plan, subjectName, parsed.data, (topic) => objectivesForTopic(subject?.name_ru ?? "", plan.grade, topic));
-    const watermark = await resolveWatermark(auth.user);
 
     // Ошибка сборки документа ловится здесь: раньше исключение из docx
     // превращалось в пустой 500, и учитель не понимал, что произошло.
     let buffer: Buffer;
     try {
-      buffer = await buildKtpDocx(ktp, { watermark });
+      buffer = await buildKtpDocx(ktp);
     } catch (err) {
       console.error("[ktp] документ не собран", err);
       return errorResponse("Таблица КТП собрана, но файл Word не удалось сохранить. Попробуйте ещё раз.", 502);

@@ -25,6 +25,8 @@ import { CSS } from "@dnd-kit/utilities";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MathText } from "@/lib/math/render-math";
+import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import { fill, type Dict } from "@/lib/i18n/dictionaries";
 import {
   evaluateTask,
   taskTypeLabel,
@@ -42,6 +44,8 @@ export interface TaskPlayerProps {
 }
 
 export function TaskPlayer({ task, onComplete, hideReset }: TaskPlayerProps) {
+  const { locale, t } = useUiLocale();
+  const tp = t.lessonPlan.player;
   const [answer, setAnswer] = useState<TaskAnswer>(() => initialAnswer(task));
   const [result, setResult] = useState<TaskResult | null>(null);
   const [hintsUsed, setHintsUsed] = useState(0);
@@ -77,7 +81,7 @@ export function TaskPlayer({ task, onComplete, hideReset }: TaskPlayerProps) {
   }, [timeLeft, result]);
 
   function submit() {
-    const base = evaluateTask(task, answer);
+    const base = evaluateTask(task, answer, locale);
     const penalty = hintPenalty(task.points, hintsUsed);
     const finalScore = Math.max(0, base.score - penalty);
     const final: TaskResult = {
@@ -85,7 +89,7 @@ export function TaskPlayer({ task, onComplete, hideReset }: TaskPlayerProps) {
       score: finalScore,
       feedback:
         penalty > 0
-          ? `${base.feedback} (−${penalty} за подсказку)`
+          ? `${base.feedback}${fill(tp.hintPenalty, { n: penalty })}`
           : base.feedback,
     };
     setResult(final);
@@ -111,8 +115,8 @@ export function TaskPlayer({ task, onComplete, hideReset }: TaskPlayerProps) {
         <div className="flex-1">
           <p className="flex items-center gap-2 tabular-nums text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">
             <span>
-              {taskTypeLabel(task.type)} · {task.points}{" "}
-              {pluralPoints(task.points)}
+              {taskTypeLabel(task.type, locale)} · {task.points}{" "}
+              {pluralPoints(task.points, tp)}
             </span>
             {timeLeft !== null && !result && (
               <span
@@ -204,13 +208,13 @@ export function TaskPlayer({ task, onComplete, hideReset }: TaskPlayerProps) {
         <ResultBanner result={result} />
       ) : (
         <Button type="button" size="sm" onClick={submit}>
-          Проверить
+          {tp.check}
         </Button>
       )}
 
       {result && !hideReset && (
         <Button type="button" variant="outline" size="sm" onClick={reset}>
-          <RotateCcw className="w-4 h-4" /> Пройти снова
+          <RotateCcw className="w-4 h-4" /> {tp.retry}
         </Button>
       )}
     </div>
@@ -233,6 +237,7 @@ function HintBlock({
   cost: number;
   onShow: () => void;
 }) {
+  const tp = useUiLocale().t.lessonPlan.player;
   if (used === 0) {
     return (
       <Button
@@ -242,7 +247,7 @@ function HintBlock({
         className="text-warning hover:text-warning"
         onClick={onShow}
       >
-        <Lightbulb className="w-4 h-4" /> Показать подсказку{cost > 0 ? ` (−${cost} балл)` : ""}
+        <Lightbulb className="w-4 h-4" /> {tp.showHint}{cost > 0 ? fill(tp.hintCost, { n: cost }) : ""}
       </Button>
     );
   }
@@ -255,6 +260,7 @@ function HintBlock({
 }
 
 function ResultBanner({ result }: { result: TaskResult }) {
+  const tp = useUiLocale().t.lessonPlan.player;
   return (
     <div
       className={
@@ -271,7 +277,7 @@ function ResultBanner({ result }: { result: TaskResult }) {
       )}
       <div className="text-sm">
         <p className="font-medium">
-          {result.score} / {result.maxScore} {pluralPoints(result.maxScore)}
+          {result.score} / {result.maxScore} {pluralPoints(result.maxScore, tp)}
         </p>
         <p>{result.feedback}</p>
       </div>
@@ -325,13 +331,13 @@ export function shuffleIndices(n: number, seed: string): number[] {
   return arr;
 }
 
-function pluralPoints(n: number): string {
+function pluralPoints(n: number, tp: Dict["lessonPlan"]["player"]): string {
   const abs = Math.abs(n) % 100;
   const last = abs % 10;
-  if (abs > 10 && abs < 20) return "баллов";
-  if (last === 1) return "балл";
-  if (last >= 2 && last <= 4) return "балла";
-  return "баллов";
+  if (abs > 10 && abs < 20) return tp.pointsMany;
+  if (last === 1) return tp.pointsOne;
+  if (last >= 2 && last <= 4) return tp.pointsFew;
+  return tp.pointsMany;
 }
 
 function formatTime(s: number): string {
@@ -410,6 +416,7 @@ function TrueFalseInput({
   onChange: (a: TaskAnswer) => void;
   disabled: boolean;
 }) {
+  const tp = useUiLocale().t.lessonPlan.player;
   return (
     <div className="flex gap-2">
       <Button
@@ -419,7 +426,7 @@ function TrueFalseInput({
         disabled={disabled}
         onClick={() => onChange({ type: "TRUE_FALSE", selected: true })}
       >
-        Верно
+        {tp.correct}
       </Button>
       <Button
         type="button"
@@ -428,7 +435,7 @@ function TrueFalseInput({
         disabled={disabled}
         onClick={() => onChange({ type: "TRUE_FALSE", selected: false })}
       >
-        Неверно
+        {tp.wrong}
       </Button>
     </div>
   );
@@ -443,12 +450,13 @@ function ShortAnswerInput({
   onChange: (a: TaskAnswer) => void;
   disabled: boolean;
 }) {
+  const tp = useUiLocale().t.lessonPlan.player;
   return (
     <Input
       disabled={disabled}
       value={answer.text}
       onChange={(e) => onChange({ type: "SHORT_ANSWER", text: e.target.value })}
-      placeholder="Введите ответ"
+      placeholder={tp.answerPh}
     />
   );
 }
@@ -500,6 +508,7 @@ function NumericInput({
   onChange: (a: TaskAnswer) => void;
   disabled: boolean;
 }) {
+  const tp = useUiLocale().t.lessonPlan.player;
   return (
     <div className="flex items-center gap-2">
       <Input
@@ -513,7 +522,7 @@ function NumericInput({
           if (raw === "") onChange({ type: "NUMERIC", value: null });
           else onChange({ type: "NUMERIC", value: Number(raw) });
         }}
-        placeholder="Ответ"
+        placeholder={tp.answerShortPh}
       />
       {task.unit && <span className="text-sm text-muted-foreground">{task.unit}</span>}
     </div>
@@ -535,6 +544,7 @@ function MatchingInput({
   onChange: (a: TaskAnswer) => void;
   disabled: boolean;
 }) {
+  const tp = useUiLocale().t.lessonPlan.player;
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor));
   const assigned = new Map<number, number>(
     answer.pairs.map((p) => [p.rightIndex, p.leftIndex]),
@@ -569,7 +579,7 @@ function MatchingInput({
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <p className="text-xs uppercase tracking-wider text-muted-foreground">Слева</p>
+          <p className="text-xs uppercase tracking-wider text-muted-foreground">{tp.left}</p>
           {task.left.map((item, i) => (
             <LeftSlot key={i} index={i}>
               <div className="flex items-center gap-2">
@@ -581,7 +591,7 @@ function MatchingInput({
                   <DraggableRight
                     key={rightIdx}
                     rightIdx={rightIdx}
-                    label={task.right[rightIdx] || `Вариант ${rightIdx + 1}`}
+                    label={task.right[rightIdx] || fill(tp.option, { n: rightIdx + 1 })}
                     disabled={disabled}
                   />
                 ))}
@@ -590,17 +600,17 @@ function MatchingInput({
         </div>
         <div className="space-y-1.5">
           <p className="text-xs uppercase tracking-wider text-muted-foreground">
-            Перетащите справа
+            {tp.dragFromRight}
           </p>
           <Tray>
             {unplaced.length === 0 && (
-              <p className="text-xs text-muted-foreground italic p-2">Все перенесены</p>
+              <p className="text-xs text-muted-foreground italic p-2">{tp.allMoved}</p>
             )}
             {unplaced.map((ri) => (
               <DraggableRight
                 key={ri}
                 rightIdx={ri}
-                label={task.right[ri] || `Вариант ${ri + 1}`}
+                label={task.right[ri] || fill(tp.option, { n: ri + 1 })}
                 disabled={disabled}
               />
             ))}
@@ -743,6 +753,7 @@ function SortableItem({
   label: string;
   disabled: boolean;
 }) {
+  const tp = useUiLocale().t.lessonPlan.player;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
     disabled,
@@ -766,7 +777,7 @@ function SortableItem({
         {...listeners}
         {...attributes}
         disabled={disabled}
-        aria-label="Перетащить"
+        aria-label={tp.drag}
         className={
           "text-muted-foreground " + (disabled ? "cursor-default" : "cursor-grab active:cursor-grabbing")
         }

@@ -5,7 +5,6 @@ import { requireApiAuth } from "@/lib/api-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { buildCombinedDocx, buildHandoutDocx } from "@/lib/handouts/docx";
 import type { Handout } from "@/lib/handouts/types";
-import { resolveWatermark } from "@/lib/billing/watermark";
 
 export const runtime = "nodejs";
 
@@ -64,10 +63,9 @@ export async function POST(request: Request) {
 
   try {
     const { handout, extra, includeAnswers, fileName } = parsed.data;
-    const watermark = await resolveWatermark(auth.user);
     const buffer = extra
-      ? await buildCombinedDocx([handout as Handout, extra as Handout], { watermark, includeAnswers })
-      : await buildHandoutDocx(handout as Handout, { watermark, includeAnswers });
+      ? await buildCombinedDocx([handout as Handout, extra as Handout], { includeAnswers })
+      : await buildHandoutDocx(handout as Handout, { includeAnswers });
     const name = (fileName || `${includeAnswers ? "Материал" : "Материал — ученикам"}.docx`).replace(
       /[^\p{L}\p{N}_\-. +]/gu,
       "_",

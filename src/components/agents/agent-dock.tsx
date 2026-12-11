@@ -3,8 +3,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Maximize2, Minimize2, X, Bot } from "lucide-react";
 import { AgentSession, StatusDot, type AgentStatus } from "./agent-session";
-import { RuntimeModeBadge } from "./runtime-mode-badge";
-import type { AgentRuntimeMode } from "@/lib/agents/runtime-mode";
 
 const KEY = "mekty:agent-task";
 
@@ -162,7 +160,6 @@ export function AgentDock() {
   const task = useActiveAgentTask();
   const [expanded, setExpanded] = useState(false);
   const [status, setStatus] = useState<AgentStatus>("running");
-  const mode: AgentRuntimeMode = "vercel";
 
   // useSyncExternalStore гидрационно-безопасен: на сервере и при первом
   // клиентском рендере task === null, окно появляется сразу после гидрации.
@@ -185,7 +182,6 @@ export function AgentDock() {
           <Bot className="size-4 text-emerald-400" />
           <StatusDot status={status} />
           <p className="min-w-0 flex-1 truncate text-xs font-semibold text-white">{task.title}</p>
-          <RuntimeModeBadge mode={mode} />
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}

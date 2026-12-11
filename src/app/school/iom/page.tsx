@@ -4,21 +4,25 @@ import React, { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Loader2, Copy, Check, Printer, Sparkles, Compass } from "lucide-react";
-import { RosterPicker } from "@/components/school/roster-picker";
+import { AnalyticsStudentPicker } from "@/components/school/analytics-picker";
 import { SchoolDocxButton } from "@/components/school/school-docx-button";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
+
+/** Направление маршрута по данным аналитики: пробелы или развитие сильного ученика. */
+const TRACK_BY_KIND = {
+  gaps: "Ликвидация пробелов в знаниях (слабоуспевающий)",
+  gifted: "Развитие одарённости и углублённая подготовка к олимпиадам",
+} as const;
 
 export default function IomPage() {
   const { locale } = useUiLocale();
   const isKk = locale === "kk";
 
-  const [studentName, setStudentName] = useState("Сериков Нурлан");
-  const [subject, setSubject] = useState("Математика");
-  const [grade, setGrade] = useState("6 класс");
+  const [studentName, setStudentName] = useState("");
+  const [subject, setSubject] = useState("");
+  const [grade, setGrade] = useState("");
   const [trackType, setTrackType] = useState("Ликвидация пробелов в знаниях (слабоуспевающий)");
-  const [gaps, setGaps] = useState(
-    "Действия с обыкновенными и десятичными дробями, решение уравнений и текстовых задач на движение",
-  );
+  const [gaps, setGaps] = useState("");
   const [period, setPeriod] = useState("1 месяц (4 недели)");
 
   const [loading, setLoading] = useState(false);
@@ -47,10 +51,10 @@ export default function IomPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Ошибка генерации");
+      if (!res.ok) throw new Error(data.error || (isKk ? "Құжат жасалмады." : "Ошибка генерации"));
       setResult(data.result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось сформировать маршрут");
+      setError(err instanceof Error ? err.message : isKk ? "Маршрутты құру мүмкін болмады." : "Не удалось сформировать маршрут");
     } finally {
       setLoading(false);
     }
@@ -66,10 +70,10 @@ export default function IomPage() {
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">
       <header>
-        <p className="editorial-kicker text-warning">
+        <p className="editorial-kicker">
           {isKk ? "Саралап оқыту" : "Дифференцированное обучение"}
         </p>
-        <h1 className="editorial-display mt-1 text-3xl font-bold">
+        <h1 className="editorial-display mt-1 text-3xl">
           {isKk
             ? "Жеке білім беру маршруттары (ЖБМ)"
             : "Индивидуальные образовательные маршруты (ИОМ)"}
@@ -92,15 +96,15 @@ export default function IomPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
-            <RosterPicker
-              mode="student"
-              locale={locale}
-              onSelectStudent={(st, summaryText) => {
-                setStudentName(st.fullName);
-                setGrade(st.className);
-                if (summaryText) {
-                  setGaps((prev) => `${summaryText}\n${prev}`.slice(0, 600));
-                }
+            {/* Старт из аналитики: класс → ученик → пробелы; ручной ввод ниже остаётся запасным путём. */}
+            <AnalyticsStudentPicker
+              isKk={isKk}
+              onApply={(v) => {
+                setStudentName(v.studentName);
+                setGrade(v.className);
+                setSubject(v.subject);
+                setGaps(v.gaps);
+                setTrackType(TRACK_BY_KIND[v.track]);
               }}
             />
 
@@ -113,6 +117,8 @@ export default function IomPage() {
                   type="text"
                   value={studentName}
                   onChange={(e) => setStudentName(e.target.value)}
+                  placeholder={isKk ? "Тегі, аты" : "Фамилия Имя"}
+                  autoComplete="off"
                   className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-warning/40"
                 />
               </div>
@@ -124,6 +130,7 @@ export default function IomPage() {
                   type="text"
                   value={grade}
                   onChange={(e) => setGrade(e.target.value)}
+                  placeholder={isKk ? "Мысалы: 6 сынып" : "Например: 6 класс"}
                   className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-warning/40"
                 />
               </div>
@@ -138,6 +145,7 @@ export default function IomPage() {
                   type="text"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
+                  placeholder={isKk ? "Мысалы: Математика" : "Например: Математика"}
                   className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-warning/40"
                 />
               </div>
@@ -203,7 +211,8 @@ export default function IomPage() {
               <textarea
                 value={gaps}
                 onChange={(e) => setGaps(e.target.value)}
-                rows={3}
+                placeholder={isKk ? "Мысалы: жай және ондық бөлшектермен амалдар, мәтінді есептер" : "Например: действия с дробями, текстовые задачи на движение"}
+                rows={6}
                 className="mt-1 w-full rounded-lg border bg-background p-2.5 text-xs outline-none focus:border-warning/40"
               />
             </div>

@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, CircleCheck, CircleX, Globe, Lock, ExternalLink, FileText, Download, Presentation } from "lucide-react";
 import { currentActivity, extractDeliverables, extractTaskFiles, finalSummary, partialSummary } from "@/lib/agents/deliverables";
-import { useWorkspaceStore } from "@/lib/store/workspace";
 import { useOsShellStore } from "@/lib/store/os-shell";
 import { fetchTasksShared } from "./agent-dock";
 
@@ -216,7 +215,12 @@ function AgentSessionStream({
       lastBrowserIdx: lastBrowser,
     };
   }, [events, status, running]);
-  const openInEditor = useWorkspaceStore((s) => s.openInEditor);
+  const setOsTab = useOsShellStore((s) => s.setTab);
+  // Файлы задачи смотрим во вкладке «Файлы»: там же предпросмотр, скачивание и удаление.
+  const openFiles = () => {
+    setOsTab("files");
+    window.dispatchEvent(new CustomEvent("mekty:open-workspace-tab", { detail: { tab: "files" } }));
+  };
 
   return (
     <div className={`flex min-h-0 flex-1 flex-col ${variant === "compact" ? "text-[12px]" : ""}`}>
@@ -274,8 +278,8 @@ function AgentSessionStream({
               <button
                 key={name}
                 type="button"
-                onClick={() => openInEditor(name)}
-                title={`Открыть «${name}» в редакторе`}
+                onClick={openFiles}
+                title={`Открыть «${name}» во вкладке «Файлы»`}
                 className="inline-flex max-w-full items-center gap-1 rounded-lg border border-border bg-muted px-2 py-1 tabular-nums text-[11px] text-foreground hover:bg-muted"
               >
                 <FileText className="size-3 shrink-0 text-primary" /> <span className="truncate">{name}</span>

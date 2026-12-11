@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  agentRuntimeProblems,
-  getAgentRuntimeMode,
   getBrowserTarget,
   getWorkspaceTarget,
-  isVercelEnvironment,
   workspaceUnavailableMessage,
 } from "@/lib/agents/runtime-mode";
 
@@ -12,7 +9,6 @@ describe("ОС агентов работает только в Vercel Sandbox", 
   it("на Vercel и рабочая область, и браузер — песочница", () => {
     expect(getWorkspaceTarget({ VERCEL: "1" })).toBe("vercel-sandbox");
     expect(getBrowserTarget({ VERCEL: "1" })).toBe("vercel-sandbox");
-    expect(getAgentRuntimeMode()).toBe("vercel");
   });
 
   it("вне Vercel рабочей области и браузера нет", () => {
@@ -37,27 +33,6 @@ describe("ОС агентов работает только в Vercel Sandbox", 
   it("WORKSPACE_RUNTIME=off отключает рабочую область даже на Vercel", () => {
     expect(getWorkspaceTarget({ VERCEL: "1", WORKSPACE_RUNTIME: "off" })).toBe("none");
   });
-
-  it("isVercelEnvironment различает окружения", () => {
-    expect(isVercelEnvironment({ VERCEL: "1" })).toBe(true);
-    expect(isVercelEnvironment({})).toBe(false);
-  });
-});
-
-describe("проверка настройки сообщает об устаревших переменных", () => {
-  it("чистое окружение — без проблем", () => {
-    expect(agentRuntimeProblems({ VERCEL: "1", AUTH_SECRET: "x".repeat(40) })).toEqual([]);
-  });
-
-  it.each(["AGENT_RUNTIME", "BROWSER_RPC_URL", "BROWSER_RPC_SECRET", "AGENT_LOCAL_RUNNER_URL", "RUNNER_PORT"])(
-    "%s больше не поддерживается",
-    (name) => {
-      const problems = agentRuntimeProblems({ [name]: "value" });
-      expect(problems).toHaveLength(1);
-      expect(problems[0]).toContain(name);
-      expect(problems[0]).toContain("Vercel Sandbox");
-    },
-  );
 });
 
 describe("сообщение, когда рабочей области нет", () => {

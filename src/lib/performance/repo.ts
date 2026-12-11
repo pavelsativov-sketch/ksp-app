@@ -10,6 +10,7 @@ import {
   ATTENDANCE_MARKS,
   PERFORMANCE_KINDS,
   PERFORMANCE_SOURCES,
+  normalizeClassName,
   studentKeyOf,
   type PerformanceRecord,
   type PerformanceSource,
@@ -37,13 +38,23 @@ interface PerformanceDoc {
   source: PerformanceSource;
   source_ref: string | null;
   dedupe_key: string;
+  /** Загрузка (performance_imports), последней записавшая эту оценку. */
+  import_id?: string | null;
   updated_at: Date;
 }
 
+/**
+ * Источники, где sourceRef — настоящий id (запись журнала, попытка ДЗ). У файлов/API/демо
+ * sourceRef — номер строки: пересортированный файл не должен дублировать оценки,
+ * поэтому там ключ строится только по содержанию, а sourceRef остаётся для «Почему?».
+ */
+const ID_REF_SOURCES = new Set<PerformanceSource>(["manual", "assignment", "quiz"]);
+
 /** Одна и та же оценка, загруженная повторно (тот же файл, повторная синхронизация), не дублируется. */
 export function dedupeKeyOf(r: PerformanceRecord): string {
+  const ref = ID_REF_SOURCES.has(r.source) ? (r.sourceRef ?? "") : "";
   return createHash("sha256")
-    .update([r.className, r.subject, r.studentKey, r.topic, r.kind, r.date, r.source, r.sourceRef ?? ""].join("\u0001"))
+    .update([r.className, r.subject, r.studentKey, r.topic, r.kind, r.date, r.source, ref].join("\u0001"))
     .digest("hex")
     .slice(0, 32);
 }
@@ -52,7 +63,7 @@ const clampPct = (v: number) => Math.min(100, Math.max(0, Math.round(v * 10) / 1
 
 /** Приводит запись к безопасному виду: обрезает строки, проверяет перечисления и дату. Ошибка — null. */
 export function normalizeRecord(input: Omit<PerformanceRecord, "studentKey"> & { studentKey?: string }): PerformanceRecord | null {
-  const className = String(input.className ?? "").trim().slice(0, 40);
+  const className = normalizeClassName(String(input.className ?? "")).slice(0, 40);
   const subject = String(input.subject ?? "").trim().slice(0, 120);
   const studentName = String(input.studentName ?? "").trim().replace(/\s+/g, " ").slice(0, 160);
   const topic = String(input.topic ?? "").trim().replace(/\s+/g, " ").slice(0, 240);
@@ -135,12 +146,12 @@ export interface SaveResult {
 }
 
 /** Сохраняет записи учителя. Повторная загрузка той же оценки обновляет её, а не дублирует. */
-export async function saveRecords(ownerId: string, records: PerformanceRecord[]): Promise<SaveResult> {
+export async function saveRecords(ownerId: string, records: PerformanceRecord[], importId?: string): Promise<SaveResult> {
   const own = records.filter((r) => r.ownerId === ownerId).slice(0, MAX_IMPORT_ROWS);
   if (!own.length) return { saved: 0, updated: 0 };
   const col = (await getDb()).collection<PerformanceDoc>(COL.performanceResults);
   const ops = own.map((r) => {
-    const doc = toDoc(r);
+    const doc = { ...toDoc(r), ...(importId ? { import_id: importId } : {}) };
     return { updateOne: { filter: { owner_id: ownerId, dedupe_key: doc.dedupe_key }, update: { $set: doc }, upsert: true } };
   });
   const res = await col.bulkWrite(ops, { ordered: false });
@@ -158,18 +169,28 @@ function mongoFilter(base: Record<string, unknown>, f: RecordFilter): Record<str
 export async function listRecords(ownerId: string, f: RecordFilter = {}): Promise<PerformanceRecord[]> {
   const col = (await getDb()).collection<PerformanceDoc>(COL.performanceResults);
   const docs = await col
-    .find(mongoFilter({ owner_id: ownerId }, f), { projection: { _id: 0, dedupe_key: 0, updated_at: 0 } })
+    .find(mongoFilter({ owner_id: ownerId }, f), { projection: { _id: 0, dedupe_key: 0, updated_at: 0, import_id: 0 } })
     .sort({ date: 1 })
     .limit(MAX_READ_ROWS)
     .toArray();
   return filterRecords(docs.map(fromDoc), f);
 }
 
+/** Последний класс и предмет ученика у учителя (для перехода со старых страниц по ФИО). */
+export async function findStudentPlacement(ownerId: string, studentKey: string): Promise<{ className: string; subject: string } | null> {
+  const col = (await getDb()).collection<PerformanceDoc>(COL.performanceResults);
+  const doc = await col.findOne(
+    { owner_id: ownerId, student_key: studentKey },
+    { projection: { class_name: 1, subject: 1 }, sort: { date: -1 } },
+  );
+  return doc ? { className: doc.class_name, subject: doc.subject } : null;
+}
+
 /** Записи школы для сводки администрации. ФИО учеников вызывающий код наружу не отдаёт. */
 export async function listSchoolRecords(schoolId: string, f: RecordFilter = {}): Promise<PerformanceRecord[]> {
   const col = (await getDb()).collection<PerformanceDoc>(COL.performanceResults);
   const docs = await col
-    .find(mongoFilter({ school_id: schoolId }, f), { projection: { _id: 0, dedupe_key: 0, updated_at: 0 } })
+    .find(mongoFilter({ school_id: schoolId }, f), { projection: { _id: 0, dedupe_key: 0, updated_at: 0, import_id: 0 } })
     .limit(MAX_READ_ROWS)
     .toArray();
   return docs.map(fromDoc);

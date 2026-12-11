@@ -9,7 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getDict } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Шаблоны КСП — Mekty" };
+export async function generateMetadata() {
+  const { t } = await getDict();
+  return { title: `${t.nav.templates} — Mekty` };
+}
 
 export default async function TemplatesPage() {
   const { t } = await getDict();

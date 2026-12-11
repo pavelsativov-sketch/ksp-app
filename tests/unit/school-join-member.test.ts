@@ -18,12 +18,16 @@ vi.mock("@/lib/rate-limit", () => ({
   checkRateLimitAsync: async () => ({ ok: true }),
   clientIpFromHeaders: () => "203.0.113.1",
 }));
-vi.mock("@/lib/school", () => ({ createSchool: vi.fn(), addSchoolMember: mock.addSchoolMember }));
+vi.mock("@/lib/school", () => ({
+  createSchool: vi.fn(),
+  addSchoolMember: mock.addSchoolMember,
+  schoolRequiresJoinApproval: (school: { settings?: { require_join_approval?: boolean } }) => school.settings?.require_join_approval !== false,
+}));
 vi.mock("@/lib/mongo", () => ({
   COL: { schools: "schools", schoolMembers: "school_members" },
   getDb: async () => ({
     collection: (name: string) => name === "schools"
-      ? { findOne: async () => ({ _id: schoolId, code: "SCHOOL1" }) }
+      ? { findOne: async () => ({ _id: schoolId, code: "SCHOOL1", settings: { require_join_approval: false } }) }
       : { findOne: mock.memberFindOne },
   }),
 }));
@@ -46,7 +50,7 @@ describe("joinSchoolAction: код школы", () => {
   it("принимает код строкой (раньше схема-объект отвергала любой код)", async () => {
     mock.memberFindOne.mockResolvedValue(null);
     mock.addSchoolMember.mockResolvedValue(undefined);
-    expect(await joinSchoolAction("SCHOOL1")).toEqual({ ok: true });
+    expect(await joinSchoolAction("SCHOOL1")).toEqual({ ok: true, pending: false });
     expect(mock.addSchoolMember).toHaveBeenCalledWith(schoolId.toString(), expect.objectContaining({ role: "teacher" }));
   });
 });

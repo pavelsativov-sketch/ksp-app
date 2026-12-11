@@ -7,28 +7,23 @@ import { sanitizeNextPath } from "@/lib/security/anti-phishing";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; reason?: string }>;
+  searchParams: Promise<{ next?: string; reason?: string; reset?: string }>;
 }) {
   const { t, locale } = await getDict();
   const a = t.auth;
   // Куда вернуть пользователя после входа: строгая защита от Open Redirect.
   const sp = await searchParams;
   const next = sanitizeNextPath(sp.next);
-  const expiredNotice =
-    sp.reason === "session_expired"
-      ? locale === "kk"
-        ? "Сессия 2,5 сағаттан асып кетті және деректерді қорғау үшін аяқталды. Қайта кіріп, QR-аутентификатормен растаңыз."
-        : "Сессия длилась более 2,5 часов и была завершена для защиты личных данных. Войдите снова и подтвердите вход по QR-аутентификатору."
-      : null;
+  const notice = sp.reason === "session_expired" ? a.sessionExpired : sp.reset === "1" ? a.resetDone : null;
 
   return (
     <AuthShell mode="login" locale={locale} title={a.loginTitle} lead={a.loginLead} formTitle={a.loginFormTitle}>
-      {expiredNotice && (
+      {notice && (
         <div
           role="alert"
           className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-900 dark:text-amber-200"
         >
-          {expiredNotice}
+          {notice}
         </div>
       )}
       <LoginForm next={next} />

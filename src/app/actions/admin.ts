@@ -1,32 +1,13 @@
 "use server";
 
 import { AdminError } from "@/lib/admin/auth";
-import { createAdminCode, revokeAdminCode } from "@/lib/admin/codes";
 import { listModerationQueue, resolveReport, setPlanHidden } from "@/lib/moderation";
 
 type Failure = { ok: false; error: string; status: number; retryAfter?: number };
 function failure(error: unknown): Failure {
-  // Never forward Mongo errors: duplicate-key messages can contain the code hash.
+  // Never forward raw Mongo errors to the client.
   if (error instanceof AdminError) return { ok: false, error: error.message, status: error.status, retryAfter: error.retryAfter };
   return { ok: false, error: "Операция временно недоступна. Обновите список перед повтором.", status: 503 };
-}
-
-export async function createAdminCodeAction(input: unknown): Promise<Failure | { ok: true; id: string; plaintext: string }> {
-  try {
-    const result = await createAdminCode(input);
-    return { ok: true, ...result };
-  } catch (error) {
-    return failure(error);
-  }
-}
-
-export async function revokeAdminCodeAction(input: unknown): Promise<Failure | { ok: true }> {
-  try {
-    await revokeAdminCode(input);
-    return { ok: true };
-  } catch (error) {
-    return failure(error);
-  }
 }
 
 export async function hidePlanAction(input: unknown): Promise<Failure | { ok: true }> {
@@ -51,28 +32,6 @@ export async function resolveReportAction(input: unknown): Promise<Failure | { o
   try {
     await resolveReport(input);
     return { ok: true };
-  } catch (error) {
-    return failure(error);
-  }
-}
-
-/** Пакетное создание кодов: возвращает открытые тексты один раз (как одиночное). */
-export async function createAdminCodesBulkAction(input: unknown): Promise<Failure | { ok: true; codes: Array<{ id: string; plaintext: string }> }> {
-  try {
-    const { createAdminCodesBulk } = await import("@/lib/admin/codes");
-    const codes = await createAdminCodesBulk(input);
-    return { ok: true, codes };
-  } catch (error) {
-    return failure(error);
-  }
-}
-
-/** Ручная выдача/продление Pro пользователю (для продаж без онлайн-оплаты). */
-export async function grantProAction(input: unknown): Promise<Failure | { ok: true; email: string; expiresAt: string }> {
-  try {
-    const { grantPro } = await import("@/lib/admin/codes");
-    const result = await grantPro(input);
-    return { ok: true, ...result };
   } catch (error) {
     return failure(error);
   }

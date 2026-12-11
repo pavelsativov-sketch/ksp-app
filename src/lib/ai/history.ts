@@ -168,9 +168,9 @@ export async function purgeExpiredAiHistory(): Promise<number> {
   if (!isMongoConfigured()) return 0;
   const db = await getDb();
   const res = await db.collection(COL.aiEvents).deleteMany({
-    // history docs имеют schema_version, quota-slots — нет; чистим только историю/телеметрию
+    // Просроченные история, телеметрия и учёт AI-операций; документы старых
+    // тарифных слотов (с seq) дочищает TTL-индекс ai_events.
     createdAt: { $lt: retentionCutoff() },
-    // Не трогаем слоты квоты (у них есть seq)
     seq: { $exists: false },
   });
   return res.deletedCount ?? 0;

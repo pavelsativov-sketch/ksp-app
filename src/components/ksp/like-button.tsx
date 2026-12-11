@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { Heart } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import { FavoriteButton } from "./favorite-button";
 
 interface Props {
   planId: string;
@@ -11,8 +13,13 @@ interface Props {
   canLike: boolean;
 }
 
-/** Кнопка лайка плана (в библиотеке / на странице просмотра). */
+/**
+ * Публичный лайк плана (счётчик в библиотеке) и рядом личная закладка «В избранное».
+ * Закладка живёт здесь, чтобы страница плана получала её без новых пропсов.
+ */
 export function LikeButton({ planId, initialLikes, initiallyLiked, canLike }: Props) {
+  const { locale } = useUiLocale();
+  const kk = locale === "kk";
   const [likes, setLikes] = useState(initialLikes);
   const [liked, setLiked] = useState(initiallyLiked);
   const [pending, startTransition] = useTransition();
@@ -21,47 +28,51 @@ export function LikeButton({ planId, initialLikes, initiallyLiked, canLike }: Pr
   function toggle() {
     if (!canLike || pending) return;
     // Оптимистичное обновление; при ошибке откатываем.
-    const nextLiked = !liked;
-    setLiked(nextLiked);
-    setLikes((n) => n + (nextLiked ? 1 : -1));
+    const wasLiked = liked;
+    setLiked(!wasLiked);
+    setLikes((n) => n + (wasLiked ? -1 : 1));
     startTransition(async () => {
       try {
         const res = await fetch(`/api/plans/${planId}/like`, { method: "POST" });
-        const data = (await res.json()) as { liked?: boolean; likes?: number; error?: string };
-        if (!res.ok) throw new Error(data.error ?? "Ошибка");
+        const data = (await res.json().catch(() => ({}))) as { liked?: boolean; likes?: number; error?: string };
+        if (!res.ok) throw new Error(data.error ?? (kk ? "Қате" : "Ошибка"));
         setLiked(Boolean(data.liked));
         setLikes(data.likes ?? 0);
         setError(null);
       } catch (e) {
-        setLiked((prev) => !prev);
-        setLikes((n) => n + (liked ? 1 : -1));
-        setError(e instanceof Error ? e.message : "Ошибка");
+        setLiked(wasLiked);
+        setLikes((n) => n + (wasLiked ? 1 : -1));
+        setError(e instanceof Error ? e.message : kk ? "Қате" : "Ошибка");
       }
     });
   }
 
-  if (!canLike) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Heart className="size-4" /> {likes}
-      </span>
-    );
-  }
-
+  const likesLabel = kk ? `Ұнатулар: ${likes}` : `Лайков: ${likes}`;
   return (
-    <span className="relative inline-flex items-center">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={toggle}
-        disabled={pending}
-        title={liked ? "Убрать лайк" : "Полезный план"}
-        className={liked ? "text-primary border-primary" : ""}
-      >
-        <Heart className={liked ? "size-4 fill-current" : "size-4"} /> {likes}
-      </Button>
-      {error && <span className="absolute -bottom-5 right-0 text-xs text-red-600">{error}</span>}
-    </span>
+    <>
+      {canLike ? (
+        <span className="relative inline-flex items-center">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={toggle}
+            disabled={pending}
+            aria-pressed={liked}
+            aria-label={`${liked ? (kk ? "Ұнатуды алып тастау" : "Убрать лайк") : kk ? "Пайдалы жоспар" : "Полезный план"}. ${likesLabel}`}
+            title={kk ? "Ұнату барлығына көрінеді" : "Лайк виден всем в библиотеке"}
+            className={liked ? "border-primary text-primary" : ""}
+          >
+            <Heart className={liked ? "size-4 fill-current" : "size-4"} /> {likes}
+          </Button>
+          {error && <span role="alert" className="absolute -bottom-5 right-0 whitespace-nowrap text-xs text-danger">{error}</span>}
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground" aria-label={likesLabel}>
+          <Heart aria-hidden="true" className="size-4" /> {likes}
+        </span>
+      )}
+      <FavoriteButton planId={planId} />
+    </>
   );
 }

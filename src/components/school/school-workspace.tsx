@@ -4,21 +4,19 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Bot, ChevronRight, Loader2, Maximize2, Minimize2, Play, Plus, Square, X,
-  FolderOpen, Globe, LayoutGrid, ScrollText, TerminalSquare, FileCode, Archive, Undo2,
+  Bot, ChevronRight, Loader2, Maximize2, Minimize2, Play, Square, X,
+  FolderOpen, Globe, LayoutGrid, ScrollText,
   BarChart3, ClipboardList, UserRound, Users, Target, SquarePen, Lock,
 } from "lucide-react";
 import { AgentComposer } from "@/components/agents/agent-composer";
 import { clearActiveAgentTask, fetchTasksShared, setActiveAgentTask, useActiveAgentTask } from "@/components/agents/agent-dock";
 import { AgentSession, StatusDot, type AgentStatus } from "@/components/agents/agent-session";
-import { CodeEditorApp } from "@/components/workspace/apps/code-editor";
 import { PermissionCard } from "@/components/agents/permission-card";
 import { useOsShellStore, type OsTab } from "@/lib/store/os-shell";
-import { useWorkspaceStore } from "@/lib/store/workspace";
 import { BrowserApp } from "@/components/workspace/apps/browser";
 import { FileManagerApp } from "@/components/workspace/apps/file-manager";
-import { TerminalApp } from "@/components/workspace/apps/terminal";
 import { useUiLocale } from "@/components/i18n/use-ui-locale";
+import { BilimclassRecipes } from "@/components/workspace/bilimclass-recipes";
 
 export type { OsTab };
 
@@ -29,11 +27,12 @@ interface TabDef {
   icon: typeof LayoutGrid;
 }
 
-/** Вкладки, которые есть всегда. */
-const BASE_TABS: TabDef[] = [
+/** Вкладки рабочей области учителя. */
+const TABS: TabDef[] = [
   { id: "os", label: "Рабочее место", labelKk: "Жұмыс орны", icon: LayoutGrid },
   { id: "browser", label: "Браузер", labelKk: "Браузер", icon: Globe },
   { id: "files", label: "Файлы", labelKk: "Файлдар", icon: FolderOpen },
+  { id: "log", label: "Журнал задачи", labelKk: "Тапсырма журналы", icon: ScrollText },
 ];
 
 const BILIMCLASS_URL = "https://www.bilimclass.kz/2026/frontoffice/dashboard";
@@ -41,18 +40,11 @@ const BILIMCLASS_URL = "https://www.bilimclass.kz/2026/frontoffice/dashboard";
 /** Готовые конструкторы на стартовом экране чата. */
 const BUILDERS = [
   { href: "/school/sor-soch", icon: BarChart3, title: "Анализ СОР и СОЧ", titleKk: "БЖБ және ТЖБ талдауы", hint: "Ввод баллов списком → расчёт качества и отчёт завучу", hintKk: "Балдарды тізіммен енгізу → сапаны есептеу және оқу ісінің меңгерушісіне есеп" },
-  { href: "/school/vsk", icon: ClipboardList, title: "Справки ВШК", titleKk: "МШБ анықтамалары", hint: "Конструктор аналитических справок по урокам и проверкам", hintKk: "Сабақтар мен тексерулер бойынша талдау анықтамалары конструкторы" },
+  { href: "/school/vsk", icon: ClipboardList, title: "Справки ВШК", titleKk: "МІБ анықтамалары", hint: "Конструктор аналитических справок по урокам и проверкам", hintKk: "Сабақтар мен тексерулер бойынша талдау анықтамалары конструкторы" },
   { href: "/school/characteristics", icon: UserRound, title: "Характеристики", titleKk: "Мінездемелер", hint: "На ученика, класс, для ПМПК и органов опеки", hintKk: "Оқушыға, сыныпқа, ПМПК және қорғаншылық органдарына" },
   { href: "/school/homeroom", icon: Users, title: "Классное руководство", titleKk: "Сынып жетекшілігі", hint: "Родительские собрания: повестка, доклад, протокол", hintKk: "Ата-аналар жиналысы: күн тәртібі, баяндама, хаттама" },
   { href: "/school/iom", icon: Target, title: "Маршруты ИОМ", titleKk: "ЖББ бағыттары", hint: "Индивидуальный план ликвидации пробелов знаний", hintKk: "Білім олқылықтарын жоюдың жеке жоспары" },
 ] as const;
-
-/** Для тех, кому нужно больше: добавляются кнопкой «Ещё». */
-const EXTRA_TABS: TabDef[] = [
-  { id: "editor", label: "Редактор", labelKk: "Редактор", icon: FileCode },
-  { id: "terminal", label: "Терминал", labelKk: "Терминал", icon: TerminalSquare },
-  { id: "log", label: "Журнал задачи", labelKk: "Тапсырма журналы", icon: ScrollText },
-];
 
 const TaskElapsedBadge = memo(function TaskElapsedBadge({
   taskId,
@@ -124,14 +116,12 @@ const TaskElapsedBadge = memo(function TaskElapsedBadge({
  */
 export function SchoolWorkspace({
   initialTab = "os",
-  openComputerUse = false,
   initialUrl,
 }: {
   /** Больше не выводится здесь (есть общая строка состояния); оставлен для совместимости вызовов. */
   sysInfo?: string;
   initialTab?: OsTab;
-  openComputerUse?: boolean;
-  /** Deep-link URL to open immediately in the browser tab (e.g., from connectors page). */
+  /** Адрес, который сразу открывается во вкладке «Браузер» (например, со страницы коннекторов). */
   initialUrl?: string;
 }) {
   const router = useRouter();
@@ -140,11 +130,7 @@ export function SchoolWorkspace({
   const task = useActiveAgentTask();
   const tab = useOsShellStore((s) => s.tab);
   const setTab = useOsShellStore((s) => s.setTab);
-  const [extraTabs, setExtraTabs] = useState<OsTab[]>(() => (
-    EXTRA_TABS.some((t) => t.id === initialTab) ? [initialTab] : []
-  ));
   const [visitedTabs, setVisitedTabs] = useState<OsTab[]>(() => [initialTab]);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [mobileWorkspaceOpen, setMobileWorkspaceOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -153,35 +139,15 @@ export function SchoolWorkspace({
   const [control, setControlState] = useState<"user" | "ai">("user");
   const [controlLoaded, setControlLoaded] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
-  const [editorFile, setEditorFile] = useState<string | null>(null);
   const [browserUrl, setBrowserUrl] = useState<string | undefined>(initialUrl);
   const [notice, setNotice] = useState<string | null>(null);
-  const menuBoxRef = useRef<HTMLDivElement>(null);
 
   const activateTab = useCallback((next: OsTab) => {
     setVisitedTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
-    if (EXTRA_TABS.some((t) => t.id === next)) {
-      setExtraTabs((prev) => (prev.includes(next) ? prev : [...prev, next]));
-    }
     setTab(next);
   }, [setTab]);
 
   const running = Boolean(task) && status === "running";
-
-  // «В редактор» из файл-менеджера: в двухпанельной раскладке редактор — это
-  // вкладка, а не окно, поэтому переключаем вкладку по изменению editorOpenSeq
-  // даже если пользователь повторно нажал на тот же файл.
-  useEffect(() => {
-    return useWorkspaceStore.subscribe((state, prev) => {
-      const now = state.windows.find((w) => w.type === "code-editor")?.file;
-      const before = prev.windows.find((w) => w.type === "code-editor")?.file;
-      if (now && (now !== before || state.editorOpenSeq !== prev.editorOpenSeq)) {
-        setEditorFile(now);
-        activateTab("editor");
-        setMobileWorkspaceOpen(true);
-      }
-    });
-  }, [activateTab]);
 
   // Переключение вкладки из компактного лога / чата агента с поддержкой мобильного экрана.
   useEffect(() => {
@@ -194,25 +160,6 @@ export function SchoolWorkspace({
     window.addEventListener("mekty:open-workspace-tab", onOpenTab);
     return () => window.removeEventListener("mekty:open-workspace-tab", onOpenTab);
   }, [activateTab]);
-
-  // Закрытие меню «Ещё» по клику снаружи и Escape.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (menuBoxRef.current && !menuBoxRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menuOpen]);
 
   // Владелец управления: опрос идёт только пока задача активно работает.
   useEffect(() => {
@@ -257,26 +204,15 @@ export function SchoolWorkspace({
   };
 
   const appliedInitialTabRef = useRef<OsTab | null>(null);
-  const appliedComputerUseRef = useRef(false);
 
-  // Deep-link `?os=files` или `?os=computer-use` из серверной страницы —
-  // применяем ровно один раз при входе/смене query, чтобы перерендер не сбрасывал выбранную вкладку.
+  // Deep-link `?os=files` из серверной страницы — применяем ровно один раз при
+  // входе/смене query, чтобы перерендер не сбрасывал выбранную вкладку.
   useEffect(() => {
     if (initialTab && appliedInitialTabRef.current !== initialTab) {
       appliedInitialTabRef.current = initialTab;
       setTab(initialTab);
     }
-    if (openComputerUse && !appliedComputerUseRef.current) {
-      appliedComputerUseRef.current = true;
-      useWorkspaceStore.getState().openWindow("computer-use", "Работа с компьютером", "computer-use");
-      router.push("/school/workspace?os=computer-use");
-    }
-  }, [initialTab, openComputerUse, router, setTab]);
-
-  const visibleTabs = [
-    ...BASE_TABS,
-    ...EXTRA_TABS.filter((t) => extraTabs.includes(t.id)),
-  ];
+  }, [initialTab, setTab]);
 
   async function stopTask() {
     if (!task || stopping) return;
@@ -417,7 +353,7 @@ export function SchoolWorkspace({
       >
         <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2">
           <div role="tablist" aria-label={isKk ? "Жұмыс аймағының қосымшалары" : "Приложения рабочей области"} className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-            {visibleTabs.map(({ id, label, labelKk, icon: Icon }) => {
+            {TABS.map(({ id, label, labelKk, icon: Icon }) => {
               const text = isKk ? labelKk : label;
               return (
                 <button
@@ -434,85 +370,6 @@ export function SchoolWorkspace({
                 </button>
               );
             })}
-          </div>
-
-          <div ref={menuBoxRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-label={isKk ? "Қойынды қосу" : "Добавить вкладку"}
-              aria-expanded={menuOpen}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Plus className="size-4" /> {isKk ? "Тағы" : "Ещё"}
-            </button>
-            {menuOpen && (
-              <div className="absolute left-0 top-full z-20 mt-1 w-60 overflow-hidden rounded-xl border border-border bg-surface py-1 shadow-popover">
-                {EXTRA_TABS.map(({ id, label, labelKk, icon: Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => { activateTab(id); setMenuOpen(false); }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
-                  >
-                    <Icon className="size-4 text-muted-foreground" /> {isKk ? labelKk : label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void (async () => {
-                      try {
-                        const res = await fetch("/api/agents/snapshots", { method: "POST" });
-                        const data = await res.json() as { error?: string };
-                        if (!res.ok) throw new Error(data.error ?? (isKk ? "Көшірме жасалмады" : "Не удалось создать снимок"));
-                        setNotice(isKk ? "Жұмыс аймағының көшірмесі сақталды" : "Снимок рабочей области создан");
-                      } catch (error) {
-                        setNotice(error instanceof Error ? error.message : (isKk ? "Көшірме жасалмады" : "Не удалось создать снимок"));
-                      }
-                    })();
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
-                >
-                  <Archive className="size-4 text-muted-foreground" /> {isKk ? "Жұмыс аймағының көшірмесі" : "Снимок рабочей области"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void (async () => {
-                      try {
-                        const res = await fetch("/api/agents/snapshots");
-                        const data = (await res.json()) as { snapshots?: { id: string }[]; error?: string };
-                        if (!res.ok) throw new Error(data.error ?? (isKk ? "Көшірмелер тізімі алынбады" : "Не удалось получить список снимков"));
-                        const last = data.snapshots?.[0];
-                        if (!last) { setNotice(isKk ? "Әзірге көшірмелер жоқ" : "Снимков пока нет"); return; }
-                        const putRes = await fetch("/api/agents/snapshots", {
-                          method: "PUT",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ id: last.id }),
-                        });
-                        const putData = (await putRes.json().catch(() => ({}))) as { error?: string };
-                        if (!putRes.ok) throw new Error(putData.error ?? (isKk ? "Көшірме қалпына келтірілмеді" : "Не удалось восстановить снимок"));
-                        setNotice(isKk ? "Жұмыс аймағы көшірмеден қалпына келтірілді" : "Рабочая область восстановлена из снимка");
-                        if (typeof window !== "undefined") {
-                          window.dispatchEvent(new Event("mekty:workspace-files-changed"));
-                        }
-                      } catch (error) {
-                        setNotice(error instanceof Error ? error.message : (isKk ? "Көшірме қалпына келтірілмеді" : "Не удалось восстановить снимок"));
-                      }
-                    })();
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
-                >
-                  <Undo2 className="size-4 text-muted-foreground" /> {isKk ? "Соңғы көшірмені қайтару" : "Восстановить последний снимок"}
-                </button>
-                <Link href="/school/workspace?mode=desktop" onClick={() => setMenuOpen(false)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted">
-                  <LayoutGrid className="size-4 text-muted-foreground" /> {isKk ? "Жұмыс үстелі (толық экран)" : "Рабочий стол на весь экран"}
-                </Link>
-              </div>
-            )}
           </div>
 
           <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -579,10 +436,8 @@ export function SchoolWorkspace({
                 <button type="button" onClick={() => activateTab("files")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-bold transition-transform hover:-translate-y-0.5">
                   <FolderOpen className="size-4" /> {isKk ? "Менің файлдарым" : "Мои файлы"}
                 </button>
-                <Link href="/school/workspace?mode=desktop" className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-bold transition-transform hover:-translate-y-0.5">
-                  <LayoutGrid className="size-4" /> {isKk ? "Жүйенің жұмыс үстелі" : "Рабочий стол ОС"}
-                </Link>
               </div>
+              {!running && <BilimclassRecipes isKk={isKk} onStarted={() => activateTab("browser")} />}
             </div>
           )}
           {isMounted("browser") && (
@@ -595,16 +450,6 @@ export function SchoolWorkspace({
               <FileManagerApp />
             </div>
           )}
-          {isMounted("terminal") && (
-            <div className={tab === "terminal" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-              <TerminalApp />
-            </div>
-          )}
-          {isMounted("editor") && (
-            <div className={tab === "editor" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-              <CodeEditorApp requestedFile={editorFile} />
-            </div>
-          )}
           {tab === "log" && (
             task ? (
               <div className="flex h-full flex-col overflow-y-auto">
@@ -612,7 +457,7 @@ export function SchoolWorkspace({
               </div>
             ) : (
               <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-                Журнал появится, когда вы запустите задачу агенту.
+                {isKk ? "Агентке тапсырма бергенде журнал осында пайда болады." : "Журнал появится, когда вы запустите задачу агенту."}
               </div>
             )
           )}

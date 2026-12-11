@@ -1,35 +1,35 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, Bot, Check, FileText, Languages, Layers, Leaf, PencilLine, Presentation, Sparkles } from "lucide-react";
-import { getCurrentUser } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, Bot, Check, FileText, Languages, Layers, Leaf, PencilLine, Presentation, School, Sparkles } from "lucide-react";
+import { SESSION_COOKIE_NAME } from "@/lib/session-token";
 import { getDict } from "@/lib/i18n/server";
 import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/site";
 import { KitPreview, PlantIllustration } from "@/components/landing/kit-preview";
 import s from "@/components/landing/landing.module.css";
 import { ThreeStage } from "@/components/three/three-stage";
 
-const LANDING_TITLE = `${SITE_NAME} — комплект к уроку за 5 минут`;
-
-export const metadata: Metadata = {
-  title: LANDING_TITLE,
-  description: SITE_DESCRIPTION,
-  alternates: { canonical: "/" },
-  openGraph: { type: "website", siteName: SITE_NAME, locale: "ru_RU", url: "/", title: LANDING_TITLE, description: SITE_DESCRIPTION },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t, locale } = await getDict();
+  const title = t.landing.metaTitle;
+  return {
+    title,
+    description: SITE_DESCRIPTION,
+    alternates: { canonical: "/" },
+    openGraph: { type: "website", siteName: SITE_NAME, locale: locale === "kk" ? "kk_KZ" : "ru_RU", url: "/", title, description: SITE_DESCRIPTION },
+  };
+}
 
 export default async function HomePage() {
-  const signedIn = Boolean(await getCurrentUser());
+  // Только наличие cookie сессии, без проверки в Mongo: для CTA этого достаточно,
+  // а при протухшей сессии /dashboard сам отправит на вход.
+  const signedIn = (await cookies()).has(SESSION_COOKIE_NAME);
   const { t } = await getDict();
   const l = t.landing;
+  const k = l.kitCards;
   const createHref = signedIn ? "/dashboard?new=1" : "/register";
   const createLabel = signedIn ? l.createNew : l.createFirst;
-  // Длинные FAQ-ответы — следующий этап перевода, пока RU.
-  const faqs = [
-    { question: "Это готовый урок или черновик?", answer: "Это основа для вашей работы: план, задания и слайды. Перед уроком проверьте факты, цели обучения, сложность заданий и хронометраж. ИИ помогает с подготовкой, но не заменяет профессиональное решение учителя." },
-    { question: "Можно готовить материалы на казахском?", answer: "Да. При создании плана выберите казахский или русский язык. Перед использованием проверьте предметную терминологию и формулировки заданий." },
-    { question: "Можно ли проводить тесты и работы без интернета?", answer: "Да. Любой тест, СОР/СОЧ или презентацию можно скачать одним офлайн-файлом HTML. Ученик вводит ФИО, выполняет задания, сохраняет результат (.json), а учитель загружает его обратно в журнал и аналитику." },
-    { question: "Можно редактировать и распечатать материалы?", answer: "Да. План можно доработать в редакторе и скачать в Word, презентацию — в PowerPoint. Рабочие листы и карточки подходят для печати. Содержание и требования школы нужно проверить перед использованием." },
-  ];
+  const schoolHref = "/feedback?kind=school#support";
   const benefitIcons = [BookOpen, Languages, FileText, PencilLine];
   const featureIcons = [BookOpen, Languages, Layers, Presentation, PencilLine, FileText];
   return <div className={s.landing}>
@@ -39,7 +39,7 @@ export default async function HomePage() {
           <div className={s.eyebrow}>{l.eyebrow}</div>
           <h1 id="hero-title">{l.heroA}<br />{l.heroB} <span className={s.accent}>{l.heroC}<svg viewBox="0 0 300 18" fill="none" aria-hidden="true"><path d="M4 12C80 2 180 2 294 10" stroke="currentColor" strokeWidth={7} strokeLinecap="round" /></svg></span></h1>
           <p className={s.heroLead}>{l.heroLeadA}<br />{l.heroLeadB}</p>
-          <div className={s.heroActions}><Link className={s.primary} href={createHref}>{createLabel}<ArrowUpRight size={19} /></Link><a className={s.textAction} href="#kit"><span className={s.playCircle}><ArrowDown size={16} /></span>{l.whatYouGet}</a></div>
+          <div className={s.heroActions}><Link className={s.primary} href={createHref}>{createLabel}<ArrowUpRight size={19} /></Link><a className={s.textAction} href="#kit"><span className={s.playCircle}><ArrowDown size={16} /></span>{l.whatYouGet}</a><Link className={s.textAction} href={schoolHref}><span className={s.playCircle}><School size={16} /></span>{l.connectSchool}</Link></div>
           <div className={s.heroFine}><Check size={15} /><span>{l.freeNoteA}</span><span className={s.fineDivider} /><span>{l.freeNoteB}</span></div>
         </div>
         <div className={s.heroVisual}>
@@ -61,9 +61,9 @@ export default async function HomePage() {
     <section id="kit" className={`${s.shell} ${s.section}`} aria-labelledby="kit-title">
       <div className={s.sectionHeading}><div><p className={s.kicker}>{l.kitKicker}</p><h2 id="kit-title">{l.kitTitleA}<br /><span>{l.kitTitleB}</span></h2></div><p>{l.kitLead}</p></div>
       <div className={s.kitGrid}>
-        <article className={`${s.kitCard} ${s.planCard}`}><div className={s.cardHeading}><span className={s.squareIcon}><FileText size={21} /></span><span className={s.fileBadge}>.DOCX</span></div><h3>План, в котором есть смысл</h3><p>Цели, ход урока, действия учеников и оценивание. Структура, на которую можно опереться.</p><div className={s.planMock} aria-hidden="true"><div className={s.mockLabel}>ХОД УРОКА <span>40 МИН</span></div><div><i /><span>Начало урока</span><b>05</b></div><div><i /><span>Исследование и практика</span><b>25</b></div><div><i /><span>Рефлексия</span><b>10</b></div><footer><Check size={13} /> У каждого этапа — своя цель</footer></div></article>
-        <article className={`${s.kitCard} ${s.sheetCard}`}><div className={s.cardHeading}><span className={s.squareIcon}><Layers size={21} /></span><span className={s.fileBadge}>НА ПЕЧАТЬ</span></div><h3>Задания, а не стены текста</h3><p>Рабочие листы, карточки и иллюстрации с местом для ответов, готовые к печати и уроку.</p><div className={s.sheetMock}><div><span>ИССЛЕДУЕМ ПРИРОДУ</span><b>Что помогает<br />растению жить?</b></div><PlantIllustration /><div className={s.answerLine}>Моё открытие <i /></div></div></article>
-        <article className={`${s.kitCard} ${s.slidesCard}`}><div className={s.cardHeading}><span className={s.squareIcon}><Presentation size={21} /></span><span className={s.fileBadge}>.PPTX</span></div><h3>Слайды, которые помогают</h3><p>Основные мысли, вопросы для класса и понятная последовательность. Откройте и доработайте в PowerPoint.</p><div className={s.slidesMock}><div><span>03 / ОБСУЖДАЕМ ВМЕСТЕ</span><b>А что, если<br />исчезнут листья?</b><span className={s.slideLeaf}><Leaf size={62} strokeWidth={1.1} /></span><small>Подумай. Обсуди. Объясни.</small></div><footer><i /><i /><i className={s.dotSelected} /><i /><i /><span>3 / 8</span></footer></div></article>
+        <article className={`${s.kitCard} ${s.planCard}`}><div className={s.cardHeading}><span className={s.squareIcon}><FileText size={21} /></span><span className={s.fileBadge}>.DOCX</span></div><h3>{k.plan.title}</h3><p>{k.plan.text}</p><div className={s.planMock} aria-hidden="true"><div className={s.mockLabel}>{k.plan.mockLabel} <span>{k.plan.mockMinutes}</span></div>{k.plan.stages.map((stage, i) => <div key={stage}><i /><span>{stage}</span><b>{["05", "25", "10"][i]}</b></div>)}<footer><Check size={13} /> {k.plan.footer}</footer></div></article>
+        <article className={`${s.kitCard} ${s.sheetCard}`}><div className={s.cardHeading}><span className={s.squareIcon}><Layers size={21} /></span><span className={s.fileBadge}>{k.sheet.badge}</span></div><h3>{k.sheet.title}</h3><p>{k.sheet.text}</p><div className={s.sheetMock}><div><span>{k.sheet.kicker}</span><b>{k.sheet.questionA}<br />{k.sheet.questionB}</b></div><PlantIllustration /><div className={s.answerLine}>{k.sheet.answer} <i /></div></div></article>
+        <article className={`${s.kitCard} ${s.slidesCard}`}><div className={s.cardHeading}><span className={s.squareIcon}><Presentation size={21} /></span><span className={s.fileBadge}>.PPTX</span></div><h3>{k.slides.title}</h3><p>{k.slides.text}</p><div className={s.slidesMock}><div><span>{k.slides.kicker}</span><b>{k.slides.questionA}<br />{k.slides.questionB}</b><span className={s.slideLeaf}><Leaf size={62} strokeWidth={1.1} /></span><small>{k.slides.hint}</small></div><footer><i /><i /><i className={s.dotSelected} /><i /><i /><span>3 / 8</span></footer></div></article>
       </div>
       <p className={s.demoCaption}>{l.demoCaption}</p>
     </section>
@@ -74,8 +74,8 @@ export default async function HomePage() {
 
     <section className={`${s.shell} ${s.section}`} aria-labelledby="teacher-title"><div className={s.teacherPanel}><div className={s.teacherArt} aria-hidden="true"><span className={s.artKicker}>{l.teacherArt}</span><div className={s.bookOne}>{l.teacherBook}<span>Mekty</span></div><div className={s.artScribble}>{l.teacherScribbleA}<br />{l.teacherScribbleB}</div><div className={s.sunDisc}><b>{l.teacherIdeas}</b></div></div><div className={s.teacherCopy}><p className={s.kicker}>{l.teacherKicker}</p><h2 id="teacher-title">{l.teacherTitleA}<br />{l.teacherTitleB}<br /><span>{l.teacherTitleC}</span></h2><p>{l.teacherText}</p><ul>{l.teacherBullets.map((b) => <li key={b}><Check />{b}</li>)}</ul><Link href={createHref} className={s.textAction}>{l.tryTopic}<ArrowRight size={18} /></Link></div></div></section>
 
-    <section className={`${s.shell} ${s.section} ${s.faqSection}`} aria-labelledby="faq-title"><div><p className={s.kicker}>{l.faqKicker}</p><h2 id="faq-title">{l.faqTitle}</h2></div><div className={s.faqList}>{faqs.map(({ question, answer }, index) => <details key={question}><summary><span className={s.faqNumber}>0{index + 1}</span>{question}<span className={s.faqPlus} aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div></section>
+    <section className={`${s.shell} ${s.section} ${s.faqSection}`} aria-labelledby="faq-title"><div><p className={s.kicker}>{l.faqKicker}</p><h2 id="faq-title">{l.faqTitle}</h2></div><div className={s.faqList}>{l.faqs.map(({ question, answer }, index) => <details key={question}><summary><span className={s.faqNumber}>0{index + 1}</span>{question}<span className={s.faqPlus} aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div></section>
 
-    <section className={s.finalCta} aria-labelledby="start-title"><div className={s.shell}><div className={s.ctaBox}><p className={s.kicker}>{l.finalKicker}</p><h2 id="start-title">{l.finalTitleA}<br /><span>{l.finalTitleB}</span></h2><p>{l.finalText}</p><Link href={createHref} className={s.primary}>{createLabel}<ArrowUpRight size={20} /></Link><span className={s.ctaNote}>{l.finalNote}</span></div></div></section>
+    <section className={s.finalCta} aria-labelledby="start-title"><div className={s.shell}><div className={s.ctaBox}><p className={s.kicker}>{l.finalKicker}</p><h2 id="start-title">{l.finalTitleA}<br /><span>{l.finalTitleB}</span></h2><p>{l.finalText}</p><div className={s.heroActions}><Link href={createHref} className={s.primary}>{createLabel}<ArrowUpRight size={20} /></Link><Link href={schoolHref} className={s.secondary}><School size={18} />{l.connectSchool}</Link></div><span className={s.ctaNote}>{l.finalNote} · {l.connectSchoolNote}</span></div></div></section>
   </div>;
 }

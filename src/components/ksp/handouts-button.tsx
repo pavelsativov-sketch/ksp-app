@@ -246,6 +246,7 @@ function MaterialButton({ kind, ...base }: BaseProps & { kind: Kind }) {
             memosCount: kind === "flashcards" ? count : secondCount,
             withImages: withImages || undefined,
             kspContext: base.kspContext,
+            planId: base.planId,
           }),
         });
         const data = await res.json().catch(() => null);
@@ -262,6 +263,7 @@ function MaterialButton({ kind, ...base }: BaseProps & { kind: Kind }) {
         setPreview(next);
         setCached(next);
         saveCache(`handout:combined:${base.planId}`, next);
+        announceMaterialSaved();
       } else {
         const customWords = kind === "crossword" && cwMode === "custom"
           ? parseCrosswordLines(cwText)

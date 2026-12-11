@@ -5,22 +5,16 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   Copy,
-  Crown,
   KeyRound,
   Loader2,
   MessageSquareReply,
   Search,
   Star,
-  Ticket,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  createAdminCodeAction,
-  createPasswordResetLinkAction,
-  grantProAction,
-} from "@/app/actions/admin";
+import { createPasswordResetLinkAction } from "@/app/actions/admin";
 import type { FeedbackCategory, FeedbackStatus } from "@/lib/feedback";
 
 export interface AdminFeedbackRow {
@@ -46,7 +40,6 @@ const STATUS_LABEL: Record<FeedbackStatus, string> = {
 };
 
 const CATEGORY_LABEL: Record<FeedbackCategory, string> = {
-  purchase_pro: "💳 Покупка Pro",
   school_lead: "🏫 Заявка школы",
   password_reset: "🔑 Сброс пароля",
   bug: "🐛 Ошибка",
@@ -55,7 +48,6 @@ const CATEGORY_LABEL: Record<FeedbackCategory, string> = {
 };
 
 const CATEGORY_BADGE_STYLE: Record<FeedbackCategory, string> = {
-  purchase_pro: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30",
   school_lead: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30",
   password_reset: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30",
   bug: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30",
@@ -89,8 +81,6 @@ export function FeedbackInbox({ initialItems }: { initialItems: AdminFeedbackRow
   const [replyText, setReplyText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [resetLinks, setResetLinks] = useState<Record<string, string>>({});
-  const [issuedCodes, setIssuedCodes] = useState<Record<string, string>>({});
-  const [proGrants, setProGrants] = useState<Record<string, string>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const visible = useMemo(() => {
@@ -182,38 +172,6 @@ export function FeedbackInbox({ initialItems }: { initialItems: AdminFeedbackRow
     }
   }
 
-  async function quickIssueCode(item: AdminFeedbackRow, type: "pro_1m" | "pro_3m" | "pro_1y") {
-    setBusyId(item.id);
-    setError(null);
-    try {
-      const res = await createAdminCodeAction({ type });
-      if (!res.ok) throw new Error(res.error);
-      setIssuedCodes((prev) => ({ ...prev, [item.id]: res.plaintext }));
-      copyWithFeedback(`code:${item.id}`, res.plaintext);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось создать промокод");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function quickGrantPro(item: AdminFeedbackRow, type: "pro_1m" | "pro_3m" | "pro_1y") {
-    const email = item.userEmail || (item.contactInfo?.includes("@") ? item.contactInfo.trim() : null);
-    if (!email) return;
-    setBusyId(item.id);
-    setError(null);
-    try {
-      const res = await grantProAction({ email, type });
-      if (!res.ok) throw new Error(res.error);
-      const until = new Date(res.expiresAt).toLocaleDateString("ru-RU");
-      setProGrants((prev) => ({ ...prev, [item.id]: `Pro активирован для ${res.email} до ${until}` }));
-      await changeStatus(item.id, "resolved");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось выдать Pro по email");
-      setBusyId(null);
-    }
-  }
-
   const countByStatus = (st: FeedbackStatus) => items.filter((i) => i.status === st).length;
   const countByCat = (cat: FeedbackCategory) => items.filter((i) => i.category === cat).length;
 
@@ -257,7 +215,6 @@ export function FeedbackInbox({ initialItems }: { initialItems: AdminFeedbackRow
           {(
             [
               "all",
-              "purchase_pro",
               "school_lead",
               "password_reset",
               "bug",
@@ -309,7 +266,7 @@ export function FeedbackInbox({ initialItems }: { initialItems: AdminFeedbackRow
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className={`rounded-md px-2.5 py-0.5 font-semibold ${CATEGORY_BADGE_STYLE[item.category]}`}>
+                    <span className={`rounded-md px-2.5 py-0.5 font-semibold ${CATEGORY_BADGE_STYLE[item.category] ?? CATEGORY_BADGE_STYLE.general}`}>
                       {CATEGORY_LABEL[item.category] ?? item.category}
                     </span>
                     <span
@@ -323,8 +280,7 @@ export function FeedbackInbox({ initialItems }: { initialItems: AdminFeedbackRow
                     >
                       {STATUS_LABEL[item.status]}
                     </span>
-                    {item.category !== "purchase_pro" &&
-                      item.category !== "school_lead" &&
+                    {item.category !== "school_lead" &&
                       item.category !== "password_reset" && (
                         <span className="inline-flex items-center gap-0.5 text-amber-500">
                           <Star className="size-3.5 fill-current" /> {item.rating}/5
@@ -358,34 +314,6 @@ export function FeedbackInbox({ initialItems }: { initialItems: AdminFeedbackRow
 
                   {/* Быстрые действия прямо из карточки */}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {candidateEmail && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={busyId === item.id}
-                        onClick={() => void quickGrantPro(item, "pro_1m")}
-                        title={`Начислить Pro на 1 месяц для ${candidateEmail}`}
-                      >
-                        <Crown className="size-3.5 text-amber-500" />
-                        Pro +1 мес
-                      </Button>
-                    )}
-
-                    {(item.category === "purchase_pro" || item.category === "school_lead") && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={busyId === item.id}
-                        onClick={() => void quickIssueCode(item, "pro_1m")}
-                        title="Создать и скопировать новый промокод Pro на 1 месяц"
-                      >
-                        <Ticket className="size-3.5 text-primary" />
-                        Код Pro (1м)
-                      </Button>
-                    )}
-
                     {candidateEmail && (
                       <Button
                         type="button"
@@ -434,30 +362,6 @@ export function FeedbackInbox({ initialItems }: { initialItems: AdminFeedbackRow
                 <p className="whitespace-pre-wrap rounded-xl bg-muted/40 p-3 leading-relaxed">
                   {item.comment}
                 </p>
-
-                {proGrants[item.id] && (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                    ✓ {proGrants[item.id]}
-                  </div>
-                )}
-
-                {issuedCodes[item.id] && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-2.5 text-xs">
-                    <span className="font-semibold">Выпущен промокод Pro (1 мес):</span>
-                    <code className="flex-1 rounded bg-background px-2 py-1 font-mono font-bold">
-                      {issuedCodes[item.id]}
-                    </code>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => copyWithFeedback(`code:${item.id}`, issuedCodes[item.id]!)}
-                    >
-                      {copiedKey === `code:${item.id}` ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                      Копировать код
-                    </Button>
-                  </div>
-                )}
 
                 {resetLinks[item.id] && (
                   <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs">

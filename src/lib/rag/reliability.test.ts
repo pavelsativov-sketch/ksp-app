@@ -31,7 +31,7 @@ import { embedTextbookChunks, embeddingProgress, EMBEDDING_BATCH_SIZE, EMBEDDING
 import { retrieveTextbookContext, ATLAS_COOLDOWN_MS } from "./retrieve";
 import { resetRagCache } from "./cache";
 import { POST as resume } from "@/app/api/textbooks/[id]/embeddings/route";
-import { POST as generate } from "@/app/api/ai/generate/route";
+import { POST as generate } from "@/app/api/ai/generate/stream/route";
 
 const id = "abcdefabcdefabcdefabcdef";
 const baseBook = (): TextbookDoc => ({
@@ -237,9 +237,10 @@ describe("authenticated endpoint and generation metadata", () => {
   });
   it("reports absent context to generation clients rather than silently returning rag:null", async () => {
     retrievalDb();
-    const result = await generate(new Request("http://localhost/api/ai/generate", { method: "POST", body: JSON.stringify({ grade: 5, topic: "геометрия", subject: "математика", textbookId: id }) }));
+    const result = await generate(new Request("http://localhost/api/ai/generate/stream", { method: "POST", body: JSON.stringify({ grade: 5, topic: "геометрия", subject: "математика", textbookId: id }) }));
     expect(result.status).toBe(200);
-    expect(await result.json()).toMatchObject({ rag: { status: "unavailable", chunkCount: 0, warnings: expect.any(Array) } });
+    const events = (await result.text()).split("\n\n").filter(Boolean).map((frame) => JSON.parse(frame.replace(/^data: /, "")));
+    expect(events.find((e) => e.type === "done")).toMatchObject({ rag: { status: "unavailable", chunkCount: 0, warnings: expect.any(Array) } });
     expect(mocks.generate.mock.calls[0][0].textbookContext).toBeUndefined();
   });
 });

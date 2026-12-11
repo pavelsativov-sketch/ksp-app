@@ -77,7 +77,7 @@ it("после 401 композер остаётся рабочим и запу�
   typeTask("Открой дэшборд и отметь урок");
   fireEvent.click(screen.getByRole("button", { name: /Запустить агента/i }));
   await waitFor(() => expect(calls).toHaveLength(1));
-  await waitFor(() => expect(push).toHaveBeenCalledWith("/login?next=/school/workspace"));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/login?next=/school"));
 
   // Учитель снова вошёл, а компонент не перемонтировался: run() до правки
   // вылетал раньше setPending(false), и вторая задача молча не запускалась.

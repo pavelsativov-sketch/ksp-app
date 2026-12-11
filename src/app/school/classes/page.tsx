@@ -8,8 +8,6 @@ import { getDict } from "@/lib/i18n/server";
 import { schoolPermissionCopy } from "@/lib/school-permission-copy";
 import { schoolApprovalCopy } from "@/lib/school-approval-copy";
 import { ClassAssignmentManager } from "@/components/school/class-assignment-manager";
-import { PersonalClassesView } from "@/components/school/personal-school-views";
-import { getTeacherJournalAnalytics } from "@/lib/journal";
 import { formatSubgroupLabel } from "@/lib/bilimclass-sync";
 import { NoSchool } from "@/components/school/no-school";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,10 +21,7 @@ export default async function ClassesPage() {
   const user = await getCurrentUser();
   if (!user) return <NoSchool />;
   const school = await getActiveSchool(user.id);
-  if (!school || !school._id) {
-    const personal = await getTeacherJournalAnalytics(user.id);
-    return <PersonalClassesView data={personal} />;
-  }
+  if (!school || !school._id) return <NoSchool />;
   const schoolId = school._id.toString();
   const member = await requireSchoolAccess(user!.id, schoolId);
   const canReadAll = hasSchoolPermission(member.role, member.granted_permissions, "school:students:read_all");
@@ -81,7 +76,7 @@ export default async function ClassesPage() {
                 <div>
                   {c.total < 5 ? null : <span>{c.boys} {labels.boys} · {c.girls} {labels.girls}</span>}
                   <Link href={`/school/students?class=${encodeURIComponent(name)}`} className="ml-2 editorial-link font-semibold text-primary">{labels.openClass}</Link>
-                  <Link href={`/gradebook?class=${encodeURIComponent(name)}`} className="ml-2 editorial-link font-semibold text-primary">Журнал →</Link>
+                  <Link href={`/gradebook?class=${encodeURIComponent(name)}`} className="ml-2 editorial-link font-semibold text-primary">{locale === "kk" ? "Журналды ашу →" : "Журнал →"}</Link>
                 </div>
                 {c.subgroups.size > 0 && (
                   <div className="flex flex-wrap gap-1">

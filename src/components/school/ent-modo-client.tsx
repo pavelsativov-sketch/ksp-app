@@ -400,10 +400,10 @@ export function EntModoClient() {
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 md:px-6">
       <header className="space-y-2">
-        <p className="editorial-kicker text-amber-700 dark:text-amber-400">
+        <p className="editorial-kicker">
           {isKk ? "ҰБТ және ББЖМ дайындық орталығы" : "Национальное тестирование РК (НЦТ)"}
         </p>
-        <h1 className="editorial-display text-3xl font-bold">
+        <h1 className="editorial-display text-3xl">
           {isKk
             ? "ҰБТ және ББЖМ тренажері мен нұсқа генераторы (4, 9, 11-сынып)"
             : "Тренажёр и генератор вариантов ЕНТ и МОДО (4, 9, 11 классы)"}

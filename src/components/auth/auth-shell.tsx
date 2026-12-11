@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { FileText, Layers, Presentation } from "lucide-react";
-import { ThreeStage } from "@/components/three/three-stage";
+import { RobotStill } from "@/components/three/robot-still";
 import { AuthDomainBadge } from "@/components/auth/auth-domain-badge";
 import s from "./auth.module.css";
 
@@ -41,7 +41,7 @@ export function AuthShell({ mode, locale, title, lead, formTitle, children }: { 
     <div className={s.stage}>
       <div className={s.card}>
         <aside className={s.art}>
-          <div className={s.robot} aria-hidden="true"><ThreeStage scene="robot" className={s.fill} /></div>
+          <div className={s.robot} aria-hidden="true"><RobotStill className={s.fill} /></div>
           <div className={s.artCopy}>
             <h1 className={s.title}>{title}</h1>
             <p className={s.lead}>{lead}</p>

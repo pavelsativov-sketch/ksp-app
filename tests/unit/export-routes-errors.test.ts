@@ -11,7 +11,6 @@ vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => ({ id: "u1" }) }));
 vi.mock("@/lib/plans-repo", () => ({
   getAccessiblePlan: async () => ({ id: "p1", title: "План" }),
 }));
-vi.mock("@/lib/billing/watermark", () => ({ resolveWatermark: async () => null }));
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimitAsync: async () => ({ ok: true }),
   clientIp: () => "1.1.1.1",

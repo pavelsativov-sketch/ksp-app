@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { getPlanById } from "@/lib/plans-repo";
+import { getPlanById, getSubjectById } from "@/lib/plans-repo";
+import { getClassById } from "@/lib/classes";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb, COL, isMongoConfigured } from "@/lib/mongo";
 import { LiveQuizHost } from "@/components/ksp/live-quiz-host";
@@ -74,5 +75,16 @@ export default async function LiveQuizHostPage({
     // Без восстановления хост просто начнёт новую комнату.
   }
 
-  return <LiveQuizHost tasks={tasks} planTitle={plan.title} planId={plan.id} resume={resume} />;
+  // Подсказки для «Сохранить результаты в аналитику»: ведущий может их поправить.
+  const [subject, linkedClass] = await Promise.all([
+    plan.subject_id ? getSubjectById(plan.subject_id).catch(() => null) : null,
+    plan.class_id ? getClassById(user.id, plan.class_id).catch(() => null) : null,
+  ]);
+  const saveDefaults = {
+    className: linkedClass?.name || plan.content.header?.grade?.trim() || "",
+    subject: subject?.name_ru || "",
+    topic: plan.content.topic?.trim() || plan.title,
+  };
+
+  return <LiveQuizHost tasks={tasks} planTitle={plan.title} planId={plan.id} resume={resume} saveDefaults={saveDefaults} />;
 }

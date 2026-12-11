@@ -20,10 +20,10 @@ export default async function VskPage() {
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 md:px-6">
       <header>
-        <p className="editorial-kicker text-rose-400">
+        <p className="editorial-kicker">
           {isKk ? "Мектепішілік бақылау (МІБ)" : "Внутришкольный контроль"}
         </p>
-        <h1 className="editorial-display mt-1 text-3xl font-bold">
+        <h1 className="editorial-display mt-1 text-3xl">
           {isKk ? "МІБ аналитикалық анықтамалары" : "Справки ВШК"}
         </h1>
         {school && (

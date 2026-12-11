@@ -20,8 +20,8 @@ export async function schoolIdFor(userId: string): Promise<string | null> {
   }
 }
 
-export async function ingestRecords(ownerId: string, records: PerformanceRecord[]): Promise<SaveResult> {
-  const result = await saveRecords(ownerId, records);
+export async function ingestRecords(ownerId: string, records: PerformanceRecord[], importId?: string): Promise<SaveResult> {
+  const result = await saveRecords(ownerId, records, importId);
   void notifyGapsAfterImport(ownerId, records).catch((error) =>
     log.warn("[performance] notifyGapsAfterImport", { error: error instanceof Error ? error.message : String(error) }),
   );

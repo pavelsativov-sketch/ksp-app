@@ -19,9 +19,9 @@ interface Student {
 }
 
 /** Ученики школы: реальный список + добавление через POST /api/school/[id]/students. */
-export function StudentsClient({ schoolId }: { schoolId: string }) {
+export function StudentsClient({ schoolId, initialClass = "" }: { schoolId: string; initialClass?: string }) {
   const [students, setStudents] = useState<Student[] | null>(null);
-  const [classFilter, setClassFilter] = useState("");
+  const [classFilter, setClassFilter] = useState(initialClass);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ full_name: "", class_name: "", class_grade: "7", gender: "M", subgroup: "" });
   const [adding, setAdding] = useState(false);

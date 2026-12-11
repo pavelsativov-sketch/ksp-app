@@ -25,7 +25,8 @@ beforeEach(() => {
 });
 describe("admin dashboard data", () => {
   it("bounds pagination and search and escapes regex metacharacters", () => {
-    expect(parseAdminQuery({ page: "-1", codePage: "99999", q: "x".repeat(200), status: "bad" })).toMatchObject({ page: 1, codePage: 10000, q: "x".repeat(100), status: "all" });
+    expect(parseAdminQuery({ page: "-1", q: "x".repeat(200) })).toEqual({ page: 1, q: "x".repeat(100) });
+    expect(parseAdminQuery({ page: "99999" })).toMatchObject({ page: 10000 });
     expect(userSearchFilter(".*")).toEqual({ $or: [{ email: { $regex: "\\.\\*", $options: "i" } }, { full_name: { $regex: "\\.\\*", $options: "i" } }] });
     expect(userSearchFilter(id.toHexString()).$or).toContainEqual({ _id: id });
   });
@@ -35,12 +36,12 @@ describe("admin dashboard data", () => {
     expect(mock.db).not.toHaveBeenCalled();
   });
   it("returns only whitelisted DTO fields and server-side pages", async () => {
-    const result = await getAdminDashboard({ page: "2", codePage: "2" });
+    const result = await getAdminDashboard({ page: "2" });
     expect(skip).toHaveBeenCalledWith(25);
     expect(limit).toHaveBeenCalledWith(25);
     expect(JSON.stringify(result)).not.toMatch(/PASSWORD_SECRET|HASH_SECRET|PLAINTEXT_SECRET|NOTE_SECRET|codeHash|password_hash/);
-    expect(find).toHaveBeenCalledWith("billing_codes", {}, expect.objectContaining({ projection: expect.not.objectContaining({ codeHash: 1 }) }));
-    expect(result.users[0]).toMatchObject({ plan: "free", generations: 0, images: 0 });
+    expect(find).toHaveBeenCalledWith("users", {}, expect.objectContaining({ projection: { _id: 1, email: 1, full_name: 1, created_at: 1 } }));
+    expect(result.users[0]).toEqual({ id: id.toHexString(), email: "test@example.invalid", name: "Test", createdAt: expect.any(String), generations: 0, images: 0 });
   });
   it("separates provider telemetry from quota and feedback events using UTC windows", async () => {
     await getAdminDashboard({});

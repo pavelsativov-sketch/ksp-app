@@ -10,9 +10,14 @@ import {
   Users,
   Loader2,
   Download,
+  CheckCircle2,
+  Save,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useUiLocale } from "@/components/i18n/use-ui-locale";
 import { QrCodeSvg } from "@/components/ksp/qr-card";
 import { ShareQrActions } from "@/components/share/share-toolbar";
 import { quizShareMessage } from "@/lib/share/messengers";
@@ -36,7 +41,17 @@ import {
   type StudentJoinMsg,
 } from "@/lib/ksp/live-quiz";
 
+type Tr = (ru: string, kk: string) => string;
+
+/** Подсказки для сохранения в аналитику (из плана); ведущий может их поправить. */
+export interface QuizSaveDefaults {
+  className: string;
+  subject: string;
+  topic: string;
+}
+
 interface Props {
+  saveDefaults?: QuizSaveDefaults;
   tasks: InteractiveTask[];
   planTitle: string;
   planId: string;
@@ -44,7 +59,11 @@ interface Props {
   resume?: HostResume | null;
 }
 
-export function LiveQuizHost({ tasks, planTitle, planId, resume = null }: Props) {
+export function LiveQuizHost({ tasks, planTitle, planId, resume = null, saveDefaults }: Props) {
+  const { locale } = useUiLocale();
+  const tr: Tr = (ru, kk) => (locale === "kk" ? kk : ru);
+  const trRef = useRef(tr);
+  trRef.current = tr;
   const [code] = useState(() => resume?.code ?? generateRoomCode());
   const [phase, setPhase] = useState<LivePhase>(resume?.phase ?? "lobby");
   const [currentIndex, setCurrentIndex] = useState(resume?.currentIndex ?? -1);
@@ -129,7 +148,7 @@ export function LiveQuizHost({ tasks, planTitle, planId, resume = null }: Props)
               const next = new Map(prev);
               next.set(m.studentId, {
                 studentId: m.studentId,
-                name: m.name || "Ученик",
+                name: m.name || trRef.current("Ученик", "Оқушы"),
                 score: 0,
                 answered: 0,
               });
@@ -225,7 +244,7 @@ export function LiveQuizHost({ tasks, planTitle, planId, resume = null }: Props)
     setEndsAt(null);
     send("host:reveal", {
       index: currentIndex,
-      correctSummary: correctSummary(task),
+      correctSummary: correctSummary(task, locale),
     });
     const leaderboard = Array.from(students.values()).sort((a, b) => b.score - a.score);
     send("host:state", {
@@ -261,25 +280,30 @@ export function LiveQuizHost({ tasks, planTitle, planId, resume = null }: Props)
       <div className="mx-auto max-w-5xl space-y-8 px-4 py-10">
         <div className="flex flex-wrap items-baseline justify-between gap-4 rounded-2xl border border-white/15 bg-white/8 px-6 py-5 backdrop-blur-sm">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-violet-200">Классный режим · ведущий</p>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-violet-200">{tr("Классный режим · ведущий", "Сынып режимі · жүргізуші")}</p>
             <h1 className="editorial-display mt-2 text-3xl text-white sm:text-4xl">{planTitle}</h1>
           </div>
           <div className="text-right">
-            <p className="tabular-nums text-xs font-bold uppercase tracking-[0.12em] text-violet-200">Код для входа</p>
+            <p className="tabular-nums text-xs font-bold uppercase tracking-[0.12em] text-violet-200">{tr("Код для входа", "Кіру коды")}</p>
             <p className="mt-1 tabular-nums text-4xl font-extrabold tracking-[0.16em] text-white">{code}</p>
           </div>
         </div>
 
         {offline && (
           <div role="status" className="rounded-lg border border-amber-400 bg-amber-950/60 px-4 py-3 text-sm">
-            Нет связи с квизом, пробуем снова…
+            {tr("Нет связи с квизом, пробуем снова…", "Квизбен байланыс жоқ, қайта қосылып жатырмыз…")}
           </div>
         )}
 
         {failedEvents.length > 0 && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-400 bg-red-950/60 px-4 py-3 text-sm">
-            <span>Часть событий не дошла до учеников ({failedEvents.length}) — проверьте интернет.</span>
-            <Button size="sm" variant="secondary" onClick={retryFailed}>Повторить</Button>
+            <span>
+              {tr(
+                `Часть событий не дошла до учеников (${failedEvents.length}) — проверьте интернет.`,
+                `Кейбір оқиғалар оқушыларға жетпеді (${failedEvents.length}) — интернетті тексеріңіз.`,
+              )}
+            </span>
+            <Button size="sm" variant="secondary" onClick={retryFailed}>{tr("Повторить", "Қайталау")}</Button>
           </div>
         )}
 
@@ -291,6 +315,7 @@ export function LiveQuizHost({ tasks, planTitle, planId, resume = null }: Props)
             students={studentsList}
             tasksCount={tasks.length}
             onStart={startQuiz}
+            tr={tr}
           />
         )}
 
@@ -303,6 +328,7 @@ export function LiveQuizHost({ tasks, planTitle, planId, resume = null }: Props)
             answered={answeredCount}
             connected={students.size}
             onReveal={reveal}
+            tr={tr}
           />
         )}
 
@@ -314,10 +340,12 @@ export function LiveQuizHost({ tasks, planTitle, planId, resume = null }: Props)
             leaderboard={studentsList}
             isLast={currentIndex >= tasks.length - 1}
             onNext={next}
+            locale={locale}
+            tr={tr}
           />
         )}
 
-        {phase === "ended" && <EndView code={code} leaderboard={studentsList} />}
+        {phase === "ended" && <EndView code={code} leaderboard={studentsList} saveDefaults={saveDefaults} tr={tr} />}
       </div>
     </div>
   );
@@ -332,6 +360,7 @@ function Lobby({
   students,
   tasksCount,
   onStart,
+  tr,
 }: {
   joinUrl: string;
   code: string;
@@ -339,6 +368,7 @@ function Lobby({
   students: LiveLeaderboardEntry[];
   tasksCount: number;
   onStart: () => void;
+  tr: Tr;
 }) {
   const [copied, setCopied] = useState(false);
   const effectiveUrl = joinUrl || `https://ksp-app-pi.vercel.app/quiz/join?code=${code}`;
@@ -353,18 +383,19 @@ function Lobby({
     }
   }
   return (
-      <div className="grid gap-5 md:grid-cols-2">
+    <div className="grid gap-5 md:grid-cols-2">
       <div className="space-y-4 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-lg">
-        <h2 className="text-lg font-semibold">Как присоединиться</h2>
+        <h2 className="text-lg font-semibold">{tr("Как присоединиться", "Қалай қосылуға болады")}</h2>
         <ol className="text-sm space-y-2 text-foreground list-decimal list-inside">
           <li>
-            Откройте на телефоне{" "}
+            {tr("Откройте на телефоне", "Телефонда ашыңыз")}{" "}
             <a href={effectiveUrl} className="editorial-link break-all">
               {effectiveUrl.replace(/^https?:\/\//, "")}
             </a>
           </li>
           <li>
-            Или отсканируйте QR-код / введите код на <span className="tabular-nums">/quiz/join</span>:
+            {tr("Или отсканируйте QR-код / введите код на", "Немесе QR-кодты сканерлеңіз / кодты мына бетте енгізіңіз:")}{" "}
+            <span className="tabular-nums">/quiz/join</span>
           </li>
         </ol>
         <div className="flex flex-col items-center gap-4 border-y border-border bg-muted py-5 sm:flex-row sm:justify-around">
@@ -372,14 +403,14 @@ function Lobby({
             <QrCodeSvg key={effectiveUrl} text={effectiveUrl} label={`QR: ${planTitle}`} />
           </div>
           <div className="text-center">
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Код комнаты</p>
+            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">{tr("Код комнаты", "Бөлме коды")}</p>
             <p className="mt-1 tabular-nums text-5xl font-bold tracking-widest text-primary">{code}</p>
           </div>
         </div>
         <div className="space-y-2.5">
           <Button variant="outline" onClick={copy} className="w-full">
             <Copy className="w-4 h-4" />
-            {copied ? "Скопировано!" : "Скопировать ссылку"}
+            {copied ? tr("Скопировано!", "Көшірілді!") : tr("Скопировать ссылку", "Сілтемені көшіру")}
           </Button>
           <ShareQrActions
             url={effectiveUrl}
@@ -394,14 +425,14 @@ function Lobby({
       <div className="space-y-3 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-lg">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold flex items-center gap-2">
-            <Users className="w-5 h-5" /> Участники: {students.length}
+            <Users className="w-5 h-5" /> {tr("Участники", "Қатысушылар")}: {students.length}
           </h2>
-          <p className="text-xs text-muted-foreground">{tasksCount} заданий</p>
+          <p className="text-xs text-muted-foreground">{tr(`Заданий: ${tasksCount}`, `Тапсырма: ${tasksCount}`)}</p>
         </div>
         {students.length === 0 ? (
           <div className="text-sm text-muted-foreground py-8 text-center flex flex-col items-center gap-2">
             <Loader2 className="w-5 h-5 animate-spin" />
-            Ждём учеников…
+            {tr("Ждём учеников…", "Оқушыларды күтудеміз…")}
           </div>
         ) : (
           <ul className="space-y-1 max-h-64 overflow-y-auto">
@@ -418,11 +449,14 @@ function Lobby({
         )}
         <Button onClick={onStart} disabled={tasksCount === 0} className="w-full">
           <Play className="w-4 h-4" />
-          Начать квиз ({students.length} учеников)
+          {tr(`Начать квиз (участников: ${students.length})`, `Квизді бастау (қатысушы: ${students.length})`)}
         </Button>
         {tasksCount === 0 && (
           <p className="text-xs text-warning">
-            В этом плане нет интерактивных заданий. Добавьте их в редакторе.
+            {tr(
+              "В этом плане нет интерактивных заданий. Добавьте их в редакторе.",
+              "Бұл жоспарда интерактивті тапсырмалар жоқ. Оларды редакторда қосыңыз.",
+            )}
           </p>
         )}
       </div>
@@ -438,6 +472,7 @@ function QuestionView({
   answered,
   connected,
   onReveal,
+  tr,
 }: {
   task: InteractiveTask;
   index: number;
@@ -446,14 +481,13 @@ function QuestionView({
   answered: number;
   connected: number;
   onReveal: () => void;
+  tr: Tr;
 }) {
   const seconds = remainingMs !== null ? Math.ceil(remainingMs / 1000) : null;
   return (
     <div className="space-y-5 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-xl">
       <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>
-          Вопрос {index + 1} из {total}
-        </span>
+        <span>{tr(`Вопрос ${index + 1} из ${total}`, `Сұрақ ${index + 1} / ${total}`)}</span>
         {seconds !== null && (
           <span
             className={
@@ -465,7 +499,7 @@ function QuestionView({
           </span>
         )}
       </div>
-      <h2 className="text-3xl font-semibold leading-tight"><MathText text={task.question} /></h2>
+      <h2 className="text-2xl font-semibold leading-tight sm:text-3xl"><MathText text={task.question} /></h2>
 
       {task.type === "MCQ" && (
         <div className="grid grid-cols-1 gap-3 pt-3 sm:grid-cols-2">
@@ -485,10 +519,10 @@ function QuestionView({
       {task.type === "TRUE_FALSE" && (
         <div className="grid grid-cols-2 gap-3 pt-3 text-center text-2xl font-bold">
           <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-6 text-emerald-700 dark:text-emerald-300">
-            Верно
+            {tr("Верно", "Дұрыс")}
           </div>
           <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-6 text-rose-700 dark:text-rose-300">
-            Неверно
+            {tr("Неверно", "Қате")}
           </div>
         </div>
       )}
@@ -496,13 +530,13 @@ function QuestionView({
         <p className="text-xl text-muted-foreground italic"><MathText text={task.template} /></p>
       )}
 
-      <div className="flex items-center justify-between border-t border-border pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         <p className="text-sm text-muted-foreground">
-          Ответили: <span className="font-bold text-foreground">{answered}</span> из {connected}
+          {tr("Ответили", "Жауап бергендер")}: <span className="font-bold text-foreground">{answered}</span> / {connected}
         </p>
         <Button variant="outline" onClick={onReveal}>
           <Eye className="w-4 h-4" />
-          Показать ответ
+          {tr("Показать ответ", "Жауапты көрсету")}
         </Button>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-border">
@@ -522,6 +556,8 @@ function RevealView({
   leaderboard,
   isLast,
   onNext,
+  locale,
+  tr,
 }: {
   task: InteractiveTask;
   index: number;
@@ -529,61 +565,176 @@ function RevealView({
   leaderboard: LiveLeaderboardEntry[];
   isLast: boolean;
   onNext: () => void;
+  locale: "ru" | "kk";
+  tr: Tr;
 }) {
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-xl">
         <p className="text-xs uppercase tracking-wider text-muted-foreground">
-          Вопрос {index + 1} из {total}
+          {tr(`Вопрос ${index + 1} из ${total}`, `Сұрақ ${index + 1} / ${total}`)}
         </p>
         <h2 className="text-2xl font-semibold"><MathText text={task.question} /></h2>
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-lg font-medium text-emerald-800 dark:text-emerald-200">
-          <MathText text={correctSummary(task)} />
+          <MathText text={correctSummary(task, locale)} />
         </div>
         <Button onClick={onNext} className="w-full">
-          {isLast ? "Завершить и показать итоги" : "Следующий вопрос"}{" "}
+          {isLast
+            ? tr("Завершить и показать итоги", "Аяқтау және қорытындыны көрсету")
+            : tr("Следующий вопрос", "Келесі сұрақ")}{" "}
           <ArrowRight className="w-4 h-4" />
         </Button>
       </div>
 
-      <Leaderboard entries={leaderboard.slice(0, 5)} />
+      <Leaderboard entries={leaderboard.slice(0, 5)} tr={tr} />
     </div>
   );
 }
 
-function EndView({ code, leaderboard }: { code: string; leaderboard: LiveLeaderboardEntry[] }) {
+function EndView({
+  code,
+  leaderboard,
+  saveDefaults,
+  tr,
+}: {
+  code: string;
+  leaderboard: LiveLeaderboardEntry[];
+  saveDefaults?: QuizSaveDefaults;
+  tr: Tr;
+}) {
   return (
     <div className="space-y-4">
       <div className="rounded-2xl bg-gradient-to-r from-[#5a2cd0] to-[#7c53f5] p-8 text-center text-white shadow-xl">
         <Trophy className="mx-auto mb-2 h-12 w-12 text-amber-300" />
-        <h2 className="mb-1 text-3xl font-bold text-white">Квиз завершён!</h2>
-        <p className="text-violet-100">Поздравляем участников</p>
+        <h2 className="mb-1 text-3xl font-bold text-white">{tr("Квиз завершён!", "Квиз аяқталды!")}</h2>
+        <p className="text-violet-100">{tr("Поздравляем участников", "Қатысушыларды құттықтаймыз")}</p>
       </div>
-      <Leaderboard entries={leaderboard} />
+      <Leaderboard entries={leaderboard} tr={tr} />
       <div className="flex justify-end">
-        <a href={`/api/quiz/${code}/results`}>
-          <Button variant="outline">
+        <Button asChild variant="outline">
+          <a href={`/api/quiz/${code}/results`} download>
             <Download className="w-4 h-4" />
-            Скачать результаты (CSV)
-          </Button>
-        </a>
+            {tr("Скачать результаты (CSV)", "Нәтижелерді жүктеу (CSV)")}
+          </a>
+        </Button>
       </div>
+      {leaderboard.length > 0 && <SaveResultsCard code={code} defaults={saveDefaults} tr={tr} />}
     </div>
   );
 }
 
-function Leaderboard({ entries }: { entries: LiveLeaderboardEntry[] }) {
+/** «Сохранить результаты в аналитику»: ответы учеников → записи «тест» в Умной аналитике. */
+function SaveResultsCard({ code, defaults, tr }: { code: string; defaults?: QuizSaveDefaults; tr: Tr }) {
+  const [className, setClassName] = useState(defaults?.className ?? "");
+  const [subject, setSubject] = useState(defaults?.subject ?? "");
+  const [topic, setTopic] = useState(defaults?.topic ?? "");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const ready = Boolean(className.trim() && subject.trim() && topic.trim() && consent);
+
+  async function save() {
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await fetch(`/api/quiz/${code}/save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ className, subject, topic, consent }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; total?: number; students?: number };
+      if (!res.ok) {
+        setResult({ ok: false, text: data.error ?? tr("Не удалось сохранить результаты", "Нәтижелерді сақтау мүмкін болмады") });
+        return;
+      }
+      setResult({
+        ok: true,
+        text: tr(
+          `Сохранено ответов: ${data.total ?? 0}, учеников: ${data.students ?? 0}.`,
+          `Сақталған жауаптар: ${data.total ?? 0}, оқушылар: ${data.students ?? 0}.`,
+        ),
+      });
+    } catch {
+      setResult({ ok: false, text: tr("Сеть недоступна", "Желі қолжетімсіз") });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-border bg-surface p-6 text-foreground shadow-lg" aria-labelledby="quiz-save-title">
+      <div>
+        <h2 id="quiz-save-title" className="text-lg font-semibold">
+          {tr("Сохранить результаты в аналитику", "Нәтижелерді аналитикаға сақтау")}
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {tr(
+            "Каждый ответ станет оценкой «тест»: верно — 100%, неверно — 0%. Ученики сопоставляются по имени, которое они ввели.",
+            "Әр жауап «тест» бағасы болады: дұрыс — 100%, қате — 0%. Оқушылар өздері енгізген аты бойынша сәйкестендіріледі.",
+          )}
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="quiz-save-class">{tr("Класс", "Сынып")}</Label>
+          <Input id="quiz-save-class" value={className} onChange={(e) => setClassName(e.target.value)} placeholder="7А" maxLength={40} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="quiz-save-subject">{tr("Предмет", "Пән")}</Label>
+          <Input id="quiz-save-subject" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={120} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="quiz-save-topic">{tr("Тема", "Тақырып")}</Label>
+          <Input id="quiz-save-topic" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={240} />
+        </div>
+      </div>
+      <label className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 accent-primary"
+          checked={consent}
+          onChange={(e) => setConsent(e.target.checked)}
+        />
+        <span>
+          {tr(
+            "Я имею право загружать эти данные учеников и использую их только для обучения",
+            "Мен осы оқушылардың деректерін жүктеуге құқылымын және оларды тек оқыту үшін пайдаланамын",
+          )}
+        </span>
+      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={save} disabled={!ready || busy}>
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {tr("Сохранить в аналитику", "Аналитикаға сақтау")}
+        </Button>
+        {result && (
+          <p role={result.ok ? "status" : "alert"} className={"flex items-center gap-1.5 text-sm " + (result.ok ? "text-success" : "text-destructive")}>
+            {result.ok && <CheckCircle2 className="size-4" />}
+            {result.text}
+            {result.ok && (
+              <a href="/analytics" className="editorial-link ml-1">
+                {tr("Открыть аналитику", "Аналитиканы ашу")}
+              </a>
+            )}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Leaderboard({ entries, tr }: { entries: LiveLeaderboardEntry[]; tr: Tr }) {
   if (entries.length === 0) {
     return (
       <div className="rounded-2xl border border-border bg-surface p-6 text-center text-sm text-muted-foreground">
-        Пока нет ответов
+        {tr("Пока нет ответов", "Әзірге жауап жоқ")}
       </div>
     );
   }
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-lg">
       <div className="px-4 py-2 text-sm font-semibold border-b border-border bg-muted">
-        Лидерборд
+        {tr("Лидерборд", "Көшбасшылар")}
       </div>
       <ul>
         {entries.map((s, i) => (
@@ -602,7 +753,7 @@ function Leaderboard({ entries }: { entries: LiveLeaderboardEntry[] }) {
           >
             <span className="w-6 text-right font-bold text-muted-foreground">{i + 1}.</span>
             <span className="flex-1 truncate">{s.name}</span>
-            <span className="text-xs text-muted-foreground">{s.answered} отв.</span>
+            <span className="text-xs text-muted-foreground">{tr(`отв.: ${s.answered}`, `жауап: ${s.answered}`)}</span>
             <span className="tabular-nums font-bold text-lg w-16 text-right">{s.score}</span>
           </li>
         ))}

@@ -8,7 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import type { RootCause, StudentProfile, TopicMastery, TopicStat } from "./engine";
-import type { PerformanceKind } from "./types";
+import { MASTERY, type PerformanceKind } from "./types";
 
 export type Lang = "ru" | "kk";
 
@@ -107,10 +107,10 @@ export function buildStudentFacts(profile: StudentProfile, subject: string, lang
 }
 
 /** Тема «Проценты» класса: средний и доля ниже порога — для группы/ассистента. */
-export function topicStatFact(className: string, subject: string, t: TopicStat, lang: Lang): string {
+export function topicStatFact(className: string, subject: string, t: TopicStat, lang: Lang, gap: number = MASTERY.gap): string {
   return lang === "kk"
-    ? `${className}, ${subject}, «${t.topic}»: орташа ${fmt(t.avgPct)}%, 50%-дан төмен ${t.studentsBelowGap} оқушы (${t.studentsTotal} ішінен)`
-    : `${className}, ${subject}, тема «${t.topic}»: средний ${fmt(t.avgPct)}%, ниже 50% у ${t.studentsBelowGap} из ${t.studentsTotal} учеников`;
+    ? `${className}, ${subject}, «${t.topic}»: орташа ${fmt(t.avgPct)}%, ${gap}%-дан төмен ${t.studentsBelowGap} оқушы (${t.studentsTotal} ішінен)`
+    : `${className}, ${subject}, тема «${t.topic}»: средний ${fmt(t.avgPct)}%, ниже ${gap}% у ${t.studentsBelowGap} из ${t.studentsTotal} учеников`;
 }
 
 // ---------- Проверка чисел ----------
@@ -191,7 +191,7 @@ function exercisesFor(topic: string, lang: Lang): string[] {
 }
 
 /** Рекомендации без ИИ: сначала более ранняя «корневая» тема, затем сама слабая тема. */
-export function fallbackRecommendations(profile: StudentProfile, facts: Fact[], lang: Lang): StudentRecommendations {
+export function fallbackRecommendations(profile: StudentProfile, facts: Fact[], lang: Lang, gap: number = MASTERY.gap): StudentRecommendations {
   const kk = lang === "kk";
   const factFor = (topic: string) => facts.filter((f) => f.topic === topic).map((f) => f.id);
   const items: Recommendation[] = [];
@@ -235,8 +235,8 @@ export function fallbackRecommendations(profile: StudentProfile, facts: Fact[], 
       ? `Деректер бойынша назар аударатын тақырыптар: ${topics.map((t) => `«${t}»`).join(", ")}.`
       : `По данным стоит уделить внимание темам: ${topics.map((t) => `«${t}»`).join(", ")}.`
     : kk
-      ? "50%-дан төмен тақырыптар жоқ."
-      : "Тем ниже 50% нет — серьёзных пробелов по данным не видно.";
+      ? `${gap}%-дан төмен тақырыптар жоқ.`
+      : `Тем ниже ${gap}% нет — серьёзных пробелов по данным не видно.`;
   return { summary, items, plan };
 }
 
